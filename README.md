@@ -412,7 +412,17 @@ This block configures Assistant's multi-model intelligence engine. It supports m
   * **`base_url`** *(String)*: Endpoint of the OpenAI-compatible inference server.
   * **`api_key`** *(String)*: Authentication token (`"sk-none"` for local servers).
   * **`vision_enabled`** *(Boolean)*: Enables base64 vision payloads via screen/clipboard capture.
-  * **`supports_thinking`** *(Boolean, Optional)*: Manually force reasoning capability on or off. When omitted, Assistant automatically probes the provider endpoint (`/api/show` and `/api/tags` on Ollama) and applies reasoning model heuristics.
+  * **`supports_thinking`** *(Boolean, Optional)*: Manually force reasoning capability on or off. When omitted, Assistant inspects `/v1/models` metadata (`capabilities` / `supported_parameters`, used by FastFlowLM and OpenRouter-style servers), probes Ollama endpoints (`/api/show` and `/api/tags`), and applies reasoning model heuristics.
+  * **`extra_body`** *(Object, Optional)*: Static provider-specific JSON parameters forwarded via `extra_body` on every completion request for this model (e.g., `{"think": false}` or `{"chat_template_kwargs": {"enable_thinking": false}}`).
+  * **`reasoning_params`** *(Object, Optional)*: Declarative per-effort parameter mapping (`"none"`, `"low"`, `"medium"`, `"high"`) that overrides the default `reasoning_effort` payload for this model. Standard OpenAI fields (`reasoning_effort`, `temperature`, `max_tokens`, etc.) are applied as top-level arguments, while provider-specific keys (such as `think` or `chat_template_kwargs`) are automatically routed into `extra_body`. Example for combining parameters when disabling thinking:
+    ```json
+    "reasoning_params": {
+      "none": {
+        "reasoning_effort": "none",
+        "think": false
+      }
+    }
+    ```
   * **`timeout`** *(Float, Optional)*: Request timeout in seconds (defaults to `180.0`). Prevents unexpected cuts during large context prefill sequences.
   * **`provider_name`** *(String, Optional)*: Informational label (e.g., `"local"`, `"groq"`).
   * **`max_tool_rounds`** *(Integer, Optional)*: Maximum number of chained tool-execution rounds per user request (defaults to `6`, hard-capped at `12`). The final allowed round withholds the tools schema to force a plain text answer. Raise it for strong agentic models that chain several searches before answering, or lower it for lightweight models to keep them on a tight budget. If a turn ends without any result, a visible fallback message is shown instead of leaving the request unanswered.

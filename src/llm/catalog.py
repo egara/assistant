@@ -5,11 +5,40 @@ import logging
 import re
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from openai import OpenAI, Timeout
 
 logger = logging.getLogger("assistant.llm.catalog")
+
+
+def _extract_model_capabilities(
+    entry: Dict[str, Any],
+) -> Tuple[Optional[bool], Optional[bool]]:
+    """Extract (supports_thinking, vision_enabled) from a /v1/models entry when advertised.
+
+    Returns ``None`` for any capability not explicitly determinable from the entry.
+    """
+    caps = entry.get("capabilities")
+    supported_params = entry.get("supported_parameters")
+
+    thinking: Optional[bool] = None
+    if isinstance(caps, list) and "thinking" in caps:
+        thinking = True
+    elif isinstance(supported_params, list) and "reasoning" in supported_params:
+        thinking = True
+    elif isinstance(caps, list) and caps:
+        thinking = False
+
+    vision: Optional[bool] = None
+    if isinstance(caps, list) and caps:
+        vision = "vision" in caps
+    else:
+        arch = entry.get("architecture")
+        if isinstance(arch, dict) and isinstance(arch.get("input_modalities"), list):
+            vision = "image" in arch["input_modalities"]
+
+    return thinking, vision
 
 
 class ModelCatalog:
@@ -18,6 +47,7 @@ class ModelCatalog:
     def __init__(self, llm_config: Optional[Dict[str, Any]] = None):
         self.config: Dict[str, Any] = llm_config or {}
         self.catalog: Dict[str, Dict[str, Any]] = {}
+        self._endpoint_models_cache: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._load_configured_models()
         self.discover_endpoint_models()
         self.default_model_key: str = self._resolve_default_model_key()
@@ -52,6 +82,13 @@ class ModelCatalog:
                         timeout=Timeout(m_timeout, connect=10.0),
                     )
 
+                    m_extra_body = spec.get("extra_body") if isinstance(spec.get("extra_body"), dict) else None
+                    m_reasoning_params = (
+                        spec.get("reasoning_params")
+                        if isinstance(spec.get("reasoning_params"), dict)
+                        else None
+                    )
+
                     self.catalog[m_key] = {
                         "key": m_key,
                         "name": m_name,
@@ -62,6 +99,8 @@ class ModelCatalog:
                         "supports_thinking": m_thinking,
                         "provider_name": m_provider,
                         "max_tool_rounds": m_max_rounds,
+                        "extra_body": m_extra_body,
+                        "reasoning_params": m_reasoning_params,
                         "is_preset": True,
                     }
 
@@ -124,6 +163,32 @@ class ModelCatalog:
                     "is_preset": True,
                 }
 
+    def _fetch_endpoint_models_map(
+        self, base_url: str, api_key: str
+    ) -> Dict[str, Dict[str, Any]]:
+        """Fetch and cache the /v1/models mapping {model_id: entry} for an endpoint."""
+        b_url = (base_url or "").rstrip("/")
+        if not b_url:
+            return {}
+        if b_url in self._endpoint_models_cache:
+            return self._endpoint_models_cache[b_url]
+
+        models_url = f"{b_url}/models"
+        auth_header = f"Bearer {api_key or 'sk-none'}"
+        req = urllib.request.Request(models_url, headers={"Authorization": auth_header})
+        models_map: Dict[str, Dict[str, Any]] = {}
+        try:
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                for m in data.get("data", []):
+                    if isinstance(m, dict) and m.get("id"):
+                        models_map[str(m["id"])] = m
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, OSError) as e:
+            logger.debug(f"[Discovery] Could not fetch models from {models_url}: {e}")
+
+        self._endpoint_models_cache[b_url] = models_map
+        return models_map
+
     def discover_endpoint_models(self) -> None:
         """Query each configured provider base_url/models endpoint to discover models."""
         seen_urls = set()
@@ -137,44 +202,50 @@ class ModelCatalog:
 
         for base_info in endpoints:
             b_url = base_info.get("base_url", "").rstrip("/")
-            models_url = f"{b_url}/models"
             p_name = base_info.get("provider_name", "Local")
-            auth_header = f"Bearer {base_info.get('api_key', 'sk-none')}"
-            req = urllib.request.Request(models_url, headers={"Authorization": auth_header})
-            try:
-                with urllib.request.urlopen(req, timeout=2.0) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    for m in data.get("data", []):
-                        m_id = m.get("id")
-                        if not m_id:
-                            continue
-                        already_in_catalog = any(
-                            info.get("base_url", "").rstrip("/") == b_url and (info.get("name") == m_id or info.get("key") == m_id)
-                            for info in self.catalog.values()
-                        )
-                        if not already_in_catalog:
-                            m_thinking = self.probe_model_thinking_support(
-                                base_info.get("base_url", ""),
-                                base_info.get("api_key", "sk-none"),
-                                m_id,
-                            )
-                            self.catalog[m_id] = {
-                                "key": m_id,
-                                "name": m_id,
-                                "client": base_info.get("client"),
-                                "base_url": base_info.get("base_url"),
-                                "api_key": base_info.get("api_key"),
-                                "vision_enabled": base_info.get("vision_enabled", True),
-                                "supports_thinking": m_thinking,
-                                "provider_name": p_name,
-                                "is_preset": False,
-                            }
-                            logger.info(
-                                f"[Discovery] Found model '{m_id}' on {p_name} ({b_url}) "
-                                f"[vision={base_info.get('vision_enabled', True)}, thinking={m_thinking}]"
-                            )
-            except Exception as e:
-                logger.debug(f"[Discovery] Could not fetch models from {models_url}: {e}")
+            models_map = self._fetch_endpoint_models_map(
+                base_info.get("base_url", ""),
+                base_info.get("api_key", "sk-none"),
+            )
+            for m_id, m in models_map.items():
+                already_in_catalog = any(
+                    info.get("base_url", "").rstrip("/") == b_url
+                    and (info.get("name") == m_id or info.get("key") == m_id)
+                    for info in self.catalog.values()
+                )
+                if already_in_catalog:
+                    continue
+
+                cap_thinking, cap_vision = _extract_model_capabilities(m)
+                m_thinking = (
+                    cap_thinking
+                    if cap_thinking is not None
+                    else self.probe_model_thinking_support(
+                        base_info.get("base_url", ""),
+                        base_info.get("api_key", "sk-none"),
+                        m_id,
+                    )
+                )
+                m_vision = (
+                    cap_vision
+                    if cap_vision is not None
+                    else base_info.get("vision_enabled", True)
+                )
+                self.catalog[m_id] = {
+                    "key": m_id,
+                    "name": m_id,
+                    "client": base_info.get("client"),
+                    "base_url": base_info.get("base_url"),
+                    "api_key": base_info.get("api_key"),
+                    "vision_enabled": m_vision,
+                    "supports_thinking": m_thinking,
+                    "provider_name": p_name,
+                    "is_preset": False,
+                }
+                logger.info(
+                    f"[Discovery] Found model '{m_id}' on {p_name} ({b_url}) "
+                    f"[vision={m_vision}, thinking={m_thinking}]"
+                )
 
     def probe_model_thinking_support(
         self, base_url: str, api_key: str, model_name: str
@@ -186,6 +257,13 @@ class ModelCatalog:
         """
         if not base_url or not model_name:
             return False
+
+        # 0. Check cached /v1/models capabilities & supported_parameters (FastFlowLM, OpenRouter, etc.)
+        models_map = self._fetch_endpoint_models_map(base_url, api_key)
+        if model_name in models_map:
+            cap_thinking, _ = _extract_model_capabilities(models_map[model_name])
+            if cap_thinking is not None:
+                return cap_thinking
 
         root_url = base_url.rstrip("/")
         if root_url.endswith("/v1"):
