@@ -22,6 +22,7 @@ ApplicationWindow {
     }
 
     property int activeAiIndex: -1
+    property int activeUserIndex: -1
     property bool userScrolledUp: false
     property bool isVoiceActive: false
     property bool isTtsActive: false
@@ -132,9 +133,31 @@ ApplicationWindow {
 
             if (role === "ai") {
                 activeAiIndex = chatModel.count - 1;
+                activeUserIndex = -1;
+            } else if (role === "user") {
+                activeUserIndex = -1;
             }
 
             chatListView.positionViewAtEnd();
+        }
+        function onUserTranscriptUpdated(msgText) {
+            userScrolledUp = false;
+            if (activeUserIndex >= 0 && activeUserIndex < chatModel.count && chatModel.get(activeUserIndex).role === "user") {
+                chatModel.setProperty(activeUserIndex, "msgText", msgText);
+            } else {
+                chatModel.append({
+                    "role": "user",
+                    "msgText": msgText
+                });
+                activeUserIndex = chatModel.count - 1;
+            }
+            chatListView.positionViewAtEnd();
+        }
+        function onUserTranscriptCancelled() {
+            if (activeUserIndex >= 0 && activeUserIndex < chatModel.count && chatModel.get(activeUserIndex).role === "user") {
+                chatModel.remove(activeUserIndex);
+            }
+            activeUserIndex = -1;
         }
         function onMessageAppended(newText) {
             if (activeAiIndex >= 0 && activeAiIndex < chatModel.count) {
@@ -171,6 +194,7 @@ ApplicationWindow {
         function onChatCleared() {
             chatModel.clear();
             activeAiIndex = -1;
+            activeUserIndex = -1;
             userScrolledUp = false;
         }
         function onVisionSupportedChanged(supported) {

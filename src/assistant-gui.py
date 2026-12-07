@@ -390,6 +390,8 @@ class Backend(QObject):
     availableModelsChanged = pyqtSignal(list)
     messageAdded = pyqtSignal(str, str)
     messageAppended = pyqtSignal(str)
+    userTranscriptUpdated = pyqtSignal(str)
+    userTranscriptCancelled = pyqtSignal()
     chatCleared = pyqtSignal()
     inputStateChanged = pyqtSignal(bool)
     stopButtonStateChanged = pyqtSignal(bool)
@@ -976,12 +978,14 @@ class Backend(QObject):
             self._handle_no_speech()
             return
 
+        streamed_to_chat = False
+
         def on_partial(partial_text):
-            preview = partial_text.strip()
-            if len(preview) > 48:
-                preview = "…" + preview[-47:]
-            if preview:
-                self.statusChanged.emit(f"󰑮 {preview}", "#e5b454")
+            nonlocal streamed_to_chat
+            text = partial_text.strip()
+            if text:
+                streamed_to_chat = True
+                self.userTranscriptUpdated.emit(text)
 
         transcript = transcribe_audio_file(
             wav_file,
@@ -1030,6 +1034,8 @@ class Backend(QObject):
                 any(p in clean_trans for p in stop_phrases)
                 and len(clean_trans.split()) <= 4
             ):
+                if streamed_to_chat:
+                    self.userTranscriptCancelled.emit()
                 self.statusChanged.emit("Idle", "#828c99")
                 self.messageAdded.emit("sys", "󰓛 Conversation Ended.")
                 self.is_voice_mode = False
@@ -1038,8 +1044,12 @@ class Backend(QObject):
                 self.inputStateChanged.emit(True)
                 self.stopButtonStateChanged.emit(False)
                 return
-            self.submit_query(transcript)
+            if streamed_to_chat:
+                self.userTranscriptUpdated.emit(transcript)
+            self.submit_query(transcript, already_displayed=streamed_to_chat)
         else:
+            if streamed_to_chat:
+                self.userTranscriptCancelled.emit()
             self._handle_no_speech()
 
     def _handle_no_speech(self):
@@ -1051,7 +1061,7 @@ class Backend(QObject):
         self.inputStateChanged.emit(True)
         self.stopButtonStateChanged.emit(False)
 
-    def submit_query(self, query, attachments=None):
+    def submit_query(self, query, attachments=None, already_displayed=False):
         self._input_enabled = False
         self.inputStateChanged.emit(False)
         self.stopButtonStateChanged.emit(True)
@@ -1061,11 +1071,12 @@ class Backend(QObject):
             self.statusChanged.emit("󰟷 Thinking...", "#59c2ff")
 
         # Visual user message with attachment badges if present
-        display_query = query.strip()
-        if attachments:
-            att_badges = " ".join([f"`󰏫 {os.path.basename(a)}`" for a in attachments])
-            display_query = f"{att_badges}\n\n{display_query}" if display_query else att_badges
-        self.messageAdded.emit("user", display_query)
+        if not already_displayed:
+            display_query = query.strip()
+            if attachments:
+                att_badges = " ".join([f"`󰏫 {os.path.basename(a)}`" for a in attachments])
+                display_query = f"{att_badges}\n\n{display_query}" if display_query else att_badges
+            self.messageAdded.emit("user", display_query)
 
         content = process_prompt(
             query,
