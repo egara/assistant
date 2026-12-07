@@ -189,6 +189,65 @@ def extract_reasoning(delta: Any) -> Optional[str]:
     return reasoning if isinstance(reasoning, str) else None
 
 
+STANDARD_OPENAI_REQUEST_KWARGS: Set[str] = {
+    "reasoning_effort",
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "max_completion_tokens",
+    "seed",
+    "stop",
+    "presence_penalty",
+    "frequency_penalty",
+}
+
+
+def apply_model_request_params(
+    request_kwargs: Dict[str, Any],
+    model_config: Dict[str, Any],
+    reasoning_effort: Optional[str],
+) -> Set[str]:
+    """Apply model-level extra_body and reasoning_params overrides to request_kwargs.
+
+    Non-standard provider parameters (e.g. ``think``, ``chat_template_kwargs``) are
+    automatically routed into ``extra_body`` so the OpenAI SDK forwards them safely.
+    Returns the set of ``extra_body`` keys injected by ``reasoning_params``.
+    """
+    extra_body: Dict[str, Any] = {}
+    base_extra = model_config.get("extra_body")
+    if isinstance(base_extra, dict):
+        extra_body.update(base_extra)
+
+    reasoning_extra_keys: Set[str] = set()
+    if reasoning_effort and model_config.get("supports_thinking", False):
+        reasoning_params = model_config.get("reasoning_params")
+        effort_map = (
+            reasoning_params.get(reasoning_effort)
+            if isinstance(reasoning_params, dict)
+            else None
+        )
+        if isinstance(effort_map, dict):
+            for k, v in effort_map.items():
+                if k == "extra_body" and isinstance(v, dict):
+                    extra_body.update(v)
+                    reasoning_extra_keys.update(v.keys())
+                elif k in STANDARD_OPENAI_REQUEST_KWARGS:
+                    if v is None:
+                        request_kwargs.pop(k, None)
+                    else:
+                        request_kwargs[k] = v
+                else:
+                    extra_body[k] = v
+                    reasoning_extra_keys.add(k)
+        else:
+            request_kwargs["reasoning_effort"] = reasoning_effort
+
+    if extra_body:
+        request_kwargs["extra_body"] = extra_body
+
+    return reasoning_extra_keys
+
+
 class AIGeneratorThread(QThread):
     """Background worker executing the streaming agentic loop."""
 
@@ -316,8 +375,9 @@ class AIGeneratorThread(QThread):
                     "temperature": 0.0,
                     "stream": True,
                 }
-                if self.reasoning_effort and self.model_config.get("supports_thinking", False):
-                    request_kwargs["reasoning_effort"] = self.reasoning_effort
+                reasoning_extra_keys = apply_model_request_params(
+                    request_kwargs, self.model_config, self.reasoning_effort
+                )
 
                 if api_kwargs.get("tools") and round_num < max_tool_rounds:
                     request_kwargs["tools"] = api_kwargs["tools"]
@@ -330,15 +390,21 @@ class AIGeneratorThread(QThread):
                     response = active_client.chat.completions.create(**request_kwargs)
                 except openai.BadRequestError as bre:
                     # Robust shield: if the API complains that this model does not support thinking
-                    # or rejected reasoning_effort, retry immediately without reasoning_effort and mark model
+                    # or rejected reasoning parameters, retry immediately without them and mark model
                     err_text = str(bre).lower()
-                    if ("thinking" in err_text or "reasoning" in err_text) and "reasoning_effort" in request_kwargs:
+                    has_reasoning_arg = "reasoning_effort" in request_kwargs or bool(reasoning_extra_keys)
+                    if ("thinking" in err_text or "reasoning" in err_text) and has_reasoning_arg:
                         logger.warning(
-                            f"[LLM] Endpoint rejected reasoning_effort for '{active_model}': {bre}. "
-                            f"Retrying without reasoning_effort parameter..."
+                            f"[LLM] Endpoint rejected reasoning parameters for '{active_model}': {bre}. "
+                            f"Retrying without reasoning parameters..."
                         )
                         self.model_config["supports_thinking"] = False
                         request_kwargs.pop("reasoning_effort", None)
+                        if reasoning_extra_keys and isinstance(request_kwargs.get("extra_body"), dict):
+                            for k in reasoning_extra_keys:
+                                request_kwargs["extra_body"].pop(k, None)
+                            if not request_kwargs["extra_body"]:
+                                request_kwargs.pop("extra_body", None)
                         response = active_client.chat.completions.create(**request_kwargs)
                     else:
                         raise bre

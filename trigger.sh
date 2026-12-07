@@ -24,11 +24,16 @@ mkdir -p "$TEMP_DIR" "$SOUND_DIR"
 if [ ! -f "$CONFIG_FILE" ]; then assistant-gui ""; exit 1; fi
 
 WHISPER_MODEL=$(jq -r '.voice.whisper_model // empty' "$CONFIG_FILE" 2>/dev/null)
-ASR_ENABLED=$(jq -r '.voice.asr.enabled // false' "$CONFIG_FILE" 2>/dev/null)
-ASR_ENDPOINT=$(jq -r '.voice.asr.endpoint // empty' "$CONFIG_FILE" 2>/dev/null)
-ASR_MODEL=$(jq -r '.voice.asr.model // "whisper"' "$CONFIG_FILE" 2>/dev/null)
-ASR_LANG=$(jq -r '.voice.asr.language // empty' "$CONFIG_FILE" 2>/dev/null)
-ASR_API_KEY=$(jq -r '.voice.asr.api_key // empty' "$CONFIG_FILE" 2>/dev/null)
+ASR_PROFILES_JSON=$(jq -c '
+  (.voice.asr // {}) |
+  (if type == "object" and has("endpoint") then [.]
+   elif type == "object" then [to_entries[] | .value | select(type == "object")]
+   elif type == "array" then .
+   else [] end) |
+  map(select((.enabled // true) == true and (.endpoint // "") != "")) |
+  sort_by(.priority // 100)
+' "$CONFIG_FILE" 2>/dev/null || echo "[]")
+ASR_PROFILE_COUNT=$(echo "$ASR_PROFILES_JSON" | jq 'length' 2>/dev/null || echo "0")
 SILENCE_DURATION=$(jq -r '.voice.silence_duration // "0.8"' "$CONFIG_FILE" 2>/dev/null)
 SILENCE_THRESHOLD=$(jq -r '.voice.silence_threshold // "4%"' "$CONFIG_FILE" 2>/dev/null)
 
@@ -38,8 +43,8 @@ else
     WHISPER_MODEL="${WHISPER_MODEL/#\~/$HOME}"
 fi
 
-# Only download fallback whisper model if remote ASR is disabled and model doesn't exist
-if [[ "$ASR_ENABLED" != "true" || -z "$ASR_ENDPOINT" ]]; then
+# Only download fallback whisper model if no remote ASR profile is configured and model doesn't exist
+if [[ "$ASR_PROFILE_COUNT" -eq 0 ]]; then
     if [ ! -f "$WHISPER_MODEL" ]; then
         notify-send -u normal "Assistant AI" "Downloading Whisper model (ggml-small.bin) for the first time..."
         mkdir -p "$(dirname "$WHISPER_MODEL")"
@@ -112,15 +117,44 @@ if [[ "$MODE_VOICE" == true ]]; then
     fi
     
     RAW_TRANSCRIPT=""
-    if [[ "$ASR_ENABLED" == "true" && -n "$ASR_ENDPOINT" && -f "$TEMP_DIR/voice.wav" ]]; then
-        CURL_ARGS=(-s -X POST "$ASR_ENDPOINT" --max-time 10 -F "file=@$TEMP_DIR/voice.wav" -F "model=$ASR_MODEL")
-        if [[ -n "$ASR_LANG" ]]; then
-            CURL_ARGS+=(-F "language=$ASR_LANG")
-        fi
-        if [[ -n "$ASR_API_KEY" ]]; then
-            CURL_ARGS+=(-H "Authorization: Bearer $ASR_API_KEY")
-        fi
-        RAW_TRANSCRIPT=$(curl "${CURL_ARGS[@]}" 2>/dev/null | jq -r '.text // empty' 2>/dev/null)
+    if [[ "$ASR_PROFILE_COUNT" -gt 0 && -f "$TEMP_DIR/voice.wav" ]]; then
+        while IFS= read -r PROFILE; do
+            ASR_ENDPOINT=$(echo "$PROFILE" | jq -r '.endpoint // empty')
+            ASR_MODEL=$(echo "$PROFILE" | jq -r '.model // "whisper"')
+            ASR_LANG=$(echo "$PROFILE" | jq -r '.language // empty')
+            ASR_PROMPT=$(echo "$PROFILE" | jq -r '.prompt // empty')
+            ASR_TIMEOUT=$(echo "$PROFILE" | jq -r '.timeout // "10"')
+            ASR_API_KEY=$(echo "$PROFILE" | jq -r '.api_key // empty')
+
+            if [[ "$ASR_PROFILE_COUNT" -gt 1 ]]; then
+                MODELS_URL=$(echo "$ASR_ENDPOINT" | sed -E 's|(https?://[^/]+).*|\1/v1/models|')
+                PROBE_ARGS=(-s --max-time 1.5 "$MODELS_URL")
+                if [[ -n "$ASR_API_KEY" ]]; then
+                    PROBE_ARGS+=(-H "Authorization: Bearer $ASR_API_KEY")
+                fi
+                LOADED_IDS=$(curl "${PROBE_ARGS[@]}" 2>/dev/null | jq -r '.data[]?.id // empty' 2>/dev/null)
+                if [[ -n "$LOADED_IDS" ]]; then
+                    if ! echo "$LOADED_IDS" | grep -qiE "^(${ASR_MODEL}|${ASR_MODEL}-|${ASR_MODEL}:)"; then
+                        continue
+                    fi
+                fi
+            fi
+
+            CURL_ARGS=(-s -X POST "$ASR_ENDPOINT" --max-time "$ASR_TIMEOUT" -F "file=@$TEMP_DIR/voice.wav" -F "model=$ASR_MODEL")
+            if [[ -n "$ASR_LANG" ]]; then
+                CURL_ARGS+=(-F "language=$ASR_LANG")
+            fi
+            if [[ -n "$ASR_PROMPT" ]]; then
+                CURL_ARGS+=(-F "prompt=$ASR_PROMPT")
+            fi
+            if [[ -n "$ASR_API_KEY" ]]; then
+                CURL_ARGS+=(-H "Authorization: Bearer $ASR_API_KEY")
+            fi
+            RAW_TRANSCRIPT=$(curl "${CURL_ARGS[@]}" 2>/dev/null | jq -r '.text // empty' 2>/dev/null)
+            if [[ -n "$RAW_TRANSCRIPT" ]]; then
+                break
+            fi
+        done < <(echo "$ASR_PROFILES_JSON" | jq -c '.[]')
     fi
 
     # Fallback to local whisper-cli if ASR was not used or failed

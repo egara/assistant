@@ -32,12 +32,6 @@ def _ensure_glib_schemas():
 
 _ensure_glib_schemas()
 
-try:
-    import pypdf
-    PYPDF_AVAILABLE = True
-except ImportError:
-    PYPDF_AVAILABLE = False
-
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QFileDialog
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QAction, QPainterPath
 from PyQt6.QtQml import QQmlApplicationEngine
@@ -53,11 +47,6 @@ from tools import (
     TIME_TOOLS,
     get_weather,
     WEATHER_TOOLS,
-    search_obsidian,
-    read_obsidian,
-    write_obsidian,
-    configure_obsidian,
-    OBSIDIAN_TOOLS,
     deep_web_search,
     perform_web_search,
     WEB_TOOLS,
@@ -65,6 +54,10 @@ from tools import (
     write_file,
     replace_in_file,
     open_application,
+    search_files,
+    inspect_document,
+    extract_pdf_text_and_forms,
+    extract_text_file,
     execute_command,
     get_desktop_cache,
     resolve_fuzzy_target_path,
@@ -94,7 +87,12 @@ from routing import DecisionRouter
 from commands import create_default_registry, CommandContext
 from mcp_client import MCPManager, MCP_AVAILABLE
 from llm import ModelCatalog, AIGeneratorThread
-from voice import TTSWorkerThread, stop_all_media_playback
+from voice import (
+    TTSWorkerThread,
+    stop_all_media_playback,
+    transcribe_audio_file,
+    validate_wav_audio,
+)
 from properties import PropertiesManager
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -119,9 +117,6 @@ if not os.path.exists(props.config_file):
 configure_knowledge(user_dir=props.knowledge_dir, system_dir=props.system_knowledge_dir)
 configure_hyprland(system_knowledge_file=props.system_knowledge_file, user_knowledge_file=props.user_knowledge_file)
 
-# Configure Obsidian tool
-configure_obsidian(api_key=props.obsidian_api_key, url=props.obsidian_url)
-
 # ==========================================
 # 🤖 MULTI-MODEL LLM MANAGER & CONFIGURATION
 # ==========================================
@@ -131,29 +126,15 @@ DEFAULT_MODEL_KEY = model_catalog_manager.default_model_key
 props.set_active_model_key(DEFAULT_MODEL_KEY)
 
 mcp_manager = MCPManager(props.mcp_servers_config)
-mcp_tools = mcp_manager.discover_tools()
 
 # Load once at startup: recipe actions drive the manage_desktop tool schema and
 # _command_intents drives the silent/active classification of shell commands.
 HYPRLAND_RECIPES = load_hyprland_recipes()
 COMMAND_INTENTS = HYPRLAND_RECIPES.get("_command_intents", {})
 
-# Exclude MCP tools that are categorized as 'web_search' from the raw tools list exposed to the LLM.
-# They are accessed transparently via the canonical 'web_search' tool.
-raw_web_mcp_names = {
-    name for name, meta in mcp_manager.tools.items()
-    if meta.get("server_type") == "web_search"
-}
-# Also exclude searxng_web_search specifically if it came from an untyped server
-if "searxng_web_search" in mcp_manager.tools:
-    raw_web_mcp_names.add("searxng_web_search")
-
-exposed_mcp_tools = [
-    t for t in mcp_tools
-    if t.get("function", {}).get("name") not in raw_web_mcp_names
-]
-
 ## TOOLS & LOGIC
+# MCP tools are merged asynchronously once background discovery completes
+# (see _merge_discovered_mcp_tools below), keeping startup non-blocking.
 tools = (
     TIME_TOOLS
     + WEATHER_TOOLS
@@ -161,11 +142,9 @@ tools = (
     + SCREENSHOT_TOOLS
     + SURVEILLANCE_TOOLS
     + WEB_TOOLS
-    + OBSIDIAN_TOOLS
     + OS_TOOLS
     + KNOWLEDGE_TOOLS
     + [build_manage_desktop_tool(HYPRLAND_RECIPES)]
-    + exposed_mcp_tools
 )
 
 # ==========================================
@@ -176,6 +155,39 @@ decision_router.register_mcp_servers(mcp_manager)
 DECISION_ENABLED = decision_router.enabled
 
 
+def _merge_discovered_mcp_tools(discovered_tools):
+    """Fold MCP tools discovered in the background into the runtime tool catalog.
+
+    Mutates the module-level `tools` list in place and refreshes the decision
+    router registration, so every consumer (which reads them at call time)
+    picks the tools up without stale references.
+    """
+    # Exclude MCP tools categorized as 'web_search' from the raw tools list
+    # exposed to the LLM: they are accessed transparently via the canonical
+    # 'web_search' tool.
+    raw_web_mcp_names = {
+        name for name, meta in mcp_manager.tools.items()
+        if meta.get("server_type") == "web_search"
+    }
+    # Also exclude searxng_web_search specifically if it came from an untyped server
+    if "searxng_web_search" in mcp_manager.tools:
+        raw_web_mcp_names.add("searxng_web_search")
+
+    for tool_spec in discovered_tools:
+        tool_name = tool_spec.get("function", {}).get("name")
+        if tool_name and tool_name not in raw_web_mcp_names:
+            tools.append(tool_spec)
+
+    # register_mcp_servers is idempotent: refresh the category/global mapping.
+    decision_router.register_mcp_servers(mcp_manager)
+    logger.info(f"[MCP] Background discovery merged {len(discovered_tools)} tools.")
+
+
+# Probe MCP servers off the UI thread: unreachable hosts can stall each probe
+# up to OS-level TCP timeouts, which must never delay application startup.
+mcp_manager.discover_tools_background(on_complete=_merge_discovered_mcp_tools)
+
+
 def resolve_tools_for_query(user_query, recent_context="", base_url=""):
     return decision_router.resolve_tools_for_query(
         user_query=user_query,
@@ -183,74 +195,6 @@ def resolve_tools_for_query(user_query, recent_context="", base_url=""):
         recent_context=recent_context,
         base_url=base_url,
     )
-
-
-def _extract_pdf_text_and_forms(file_path):
-    """
-    Extract readable text and interactive form fields from a PDF file using pypdf.
-    Returns (content_text, error_message).
-    """
-    if not PYPDF_AVAILABLE:
-        return "", "pypdf library is not installed in the environment."
-
-    try:
-        reader = pypdf.PdfReader(file_path)
-        sections = []
-
-        # 1. Extract plain text page by page
-        page_chunks = []
-        for idx, page in enumerate(reader.pages):
-            text = (page.extract_text() or "").strip()
-            if text:
-                page_chunks.append(f"--- Page {idx + 1} ---\n{text}")
-
-        if page_chunks:
-            sections.append("\n\n".join(page_chunks))
-
-        # 2. Extract interactive form fields if present
-        form_entries = []
-        try:
-            fields = reader.get_fields()
-            if fields:
-                for field_name, field_data in fields.items():
-                    val = getattr(field_data, "value", None)
-                    if val is not None:
-                        val_str = str(val).strip()
-                        # Clean up NameObject slashes (e.g. /Yes -> Yes)
-                        if hasattr(val, "name") or (isinstance(val_str, str) and val_str.startswith("/")):
-                            val_str = val_str.lstrip("/")
-                        if val_str:
-                            alt = getattr(field_data, "alternate_name", None)
-                            label = f"{alt} ({field_name})" if alt and alt != field_name else field_name
-                            form_entries.append(f"- {label}: {val_str}")
-        except Exception as fe:
-            logger.debug(f"Failed extracting form fields from {file_path}: {fe}")
-
-        if form_entries:
-            sections.append("--- PDF Form Fields & Inputs ---\n" + "\n".join(form_entries))
-
-        extracted_body = "\n\n".join(sections).strip()
-        return extracted_body, None
-    except Exception as e:
-        logger.warning(f"Failed to read PDF attachment {file_path}: {e}")
-        return "", str(e)
-
-
-def _extract_text_file(file_path):
-    """
-    Extract text from a plain text or markdown document with encoding fallbacks.
-    Returns (content_text, error_message).
-    """
-    encodings = ["utf-8", "latin-1", "cp1252"]
-    for enc in encodings:
-        try:
-            with open(file_path, "r", encoding=enc) as f:
-                return f.read(), None
-        except UnicodeDecodeError:
-            continue
-        except OSError as e:
-            return "", str(e)
-    return "", "Could not decode text file with supported encodings."
 
 
 def process_prompt(user_query, attached_files=None, vision_supported=True):
@@ -290,7 +234,7 @@ def process_prompt(user_query, attached_files=None, vision_supported=True):
                 non_image_notes.append(f"[Attached Image: {file_name} (Vision disabled for current model)]")
 
         elif ext == ".pdf" or mime_type == "application/pdf":
-            content, err = _extract_pdf_text_and_forms(file_path)
+            content, err = extract_pdf_text_and_forms(file_path)
             if content:
                 document_parts.append(f"### Attached Document: {file_name} (PDF)\n```\n{content}\n```")
             else:
@@ -298,7 +242,7 @@ def process_prompt(user_query, attached_files=None, vision_supported=True):
                 non_image_notes.append(f"[Attached PDF: {file_name}{reason}]")
 
         elif ext in [".txt", ".md", ".markdown"] or mime_type.startswith("text/"):
-            content, err = _extract_text_file(file_path)
+            content, err = extract_text_file(file_path)
             if content:
                 doc_type = "Markdown" if ext in [".md", ".markdown"] else "Plain Text"
                 document_parts.append(f"### Attached Document: {file_name} ({doc_type})\n```\n{content}\n```")
@@ -367,6 +311,8 @@ class Backend(QObject):
     availableModelsChanged = pyqtSignal(list)
     messageAdded = pyqtSignal(str, str)
     messageAppended = pyqtSignal(str)
+    userTranscriptUpdated = pyqtSignal(str)
+    userTranscriptCancelled = pyqtSignal()
     chatCleared = pyqtSignal()
     inputStateChanged = pyqtSignal(bool)
     stopButtonStateChanged = pyqtSignal(bool)
@@ -947,109 +893,27 @@ class Backend(QObject):
     def transcribe_audio(self):
         self.statusChanged.emit("󰑮 Transcribing...", "#e5b454")
         wav_file = os.path.join(props.temp_dir, "voice_reply.wav")
-        transcript = ""
 
-        # Validate that the recorded audio contains actual sound and is long enough
-        if not os.path.exists(wav_file):
+        is_valid, _, _ = validate_wav_audio(wav_file, logger=logger)
+        if not is_valid:
             self._handle_no_speech()
             return
 
-        try:
-            import wave, struct, math
-            with wave.open(wav_file, "rb") as wf:
-                n_frames = wf.getnframes()
-                rate = wf.getframerate()
-                duration = n_frames / float(rate) if rate > 0 else 0
-                raw_data = wf.readframes(n_frames)
-                
-            # If the recording is shorter than 0.4s or empty, treat as no speech
-            if duration < 0.4 or len(raw_data) < 4:
-                logger.info(f"[ASR] Audio too short ({duration:.2f}s), skipping ASR.")
-                self._handle_no_speech()
-                return
+        streamed_to_chat = False
 
-            shorts = struct.unpack("<" + "h" * (len(raw_data) // 2), raw_data)
-            rms = math.sqrt(sum(s * s for s in shorts) / len(shorts))
-            logger.info(f"[ASR] Recorded audio: {duration:.2f}s, RMS volume: {rms:.1f}")
+        def on_partial(partial_text):
+            nonlocal streamed_to_chat
+            text = partial_text.strip()
+            if text:
+                streamed_to_chat = True
+                self.userTranscriptUpdated.emit(text)
 
-            # If the audio is essentially pure silence/background noise (RMS < 120), skip
-            if rms < 120.0:
-                logger.info(f"[ASR] Audio energy too low ({rms:.1f} < 120), ignoring silence.")
-                self._handle_no_speech()
-                return
-        except Exception as e:
-            logger.warning(f"[ASR] Error checking audio energy: {e}")
-
-        # Check ASR configuration (e.g. FastFlowLM / OpenAI-compatible endpoint)
-        voice_conf = props.voice_config
-        asr_conf = voice_conf.get("asr", {})
-        asr_enabled = asr_conf.get("enabled", True) if isinstance(asr_conf, dict) else False
-        asr_endpoint = asr_conf.get("endpoint") if isinstance(asr_conf, dict) else None
-
-        if asr_enabled and asr_endpoint and os.path.exists(wav_file):
-            try:
-                import uuid
-                boundary = uuid.uuid4().hex
-                model_name = asr_conf.get("model", "whisper")
-                timeout_val = float(asr_conf.get("timeout", 10.0))
-                lang = asr_conf.get("language")
-
-                with open(wav_file, "rb") as f:
-                    wav_bytes = f.read()
-
-                parts = []
-                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model_name}\r\n".encode("utf-8"))
-                if lang:
-                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{lang}\r\n".encode("utf-8"))
-                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".encode("utf-8"))
-                parts.append(wav_bytes)
-                parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
-                body = b"".join(parts)
-
-                headers = {
-                    "Content-Type": f"multipart/form-data; boundary={boundary}"
-                }
-                api_key = asr_conf.get("api_key")
-                if api_key:
-                    headers["Authorization"] = f"Bearer {api_key}"
-
-                req = urllib.request.Request(asr_endpoint, data=body, headers=headers)
-                logger.info(f"[ASR] Sending audio ({len(wav_bytes)} bytes) to ASR endpoint: {asr_endpoint}")
-                with urllib.request.urlopen(req, timeout=timeout_val) as resp:
-                    resp_json = json.loads(resp.read().decode("utf-8"))
-                    transcript = resp_json.get("text", "").strip()
-                    logger.info(f"[ASR] Remote transcription successful: '{transcript}'")
-            except Exception as e:
-                logger.warning(f"[ASR] Remote transcription failed, falling back to local whisper-cli: {e}")
-                transcript = ""
-
-        # Fallback to local whisper-cli if remote ASR was not used or failed
-        if not transcript and os.path.exists(wav_file):
-            whisper_model = os.path.expanduser(
-                voice_conf.get("whisper_model")
-                or "~/.local/share/assistant/models/ggml-small.bin"
-            )
-            if os.path.exists(whisper_model):
-                logger.info(f"[ASR] Running local whisper-cli with model: {whisper_model}")
-                res = subprocess.run(
-                    [
-                        "whisper-cli",
-                        "-m",
-                        whisper_model,
-                        "-f",
-                        wav_file,
-                        "-nt",
-                        "-l",
-                        "auto",
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
-                transcript = re.sub(r"\[.*?\]", "", res.stdout).strip()
-            else:
-                logger.warning(f"[ASR] Local whisper model not found: {whisper_model}")
-
-        transcript = re.sub(r"\[.*?\]", "", transcript).strip()
+        transcript = transcribe_audio_file(
+            wav_file,
+            props.voice_config,
+            on_partial=on_partial,
+            logger=logger,
+        )
 
         if transcript:
             clean_no_spaces = re.sub(r"[^\w]", "", transcript.lower())
@@ -1091,6 +955,8 @@ class Backend(QObject):
                 any(p in clean_trans for p in stop_phrases)
                 and len(clean_trans.split()) <= 4
             ):
+                if streamed_to_chat:
+                    self.userTranscriptCancelled.emit()
                 self.statusChanged.emit("Idle", "#828c99")
                 self.messageAdded.emit("sys", "󰓛 Conversation Ended.")
                 self.is_voice_mode = False
@@ -1099,8 +965,12 @@ class Backend(QObject):
                 self.inputStateChanged.emit(True)
                 self.stopButtonStateChanged.emit(False)
                 return
-            self.submit_query(transcript)
+            if streamed_to_chat:
+                self.userTranscriptUpdated.emit(transcript)
+            self.submit_query(transcript, already_displayed=streamed_to_chat)
         else:
+            if streamed_to_chat:
+                self.userTranscriptCancelled.emit()
             self._handle_no_speech()
 
     def _handle_no_speech(self):
@@ -1112,7 +982,7 @@ class Backend(QObject):
         self.inputStateChanged.emit(True)
         self.stopButtonStateChanged.emit(False)
 
-    def submit_query(self, query, attachments=None):
+    def submit_query(self, query, attachments=None, already_displayed=False):
         self._input_enabled = False
         self.inputStateChanged.emit(False)
         self.stopButtonStateChanged.emit(True)
@@ -1122,11 +992,12 @@ class Backend(QObject):
             self.statusChanged.emit("󰟷 Thinking...", "#59c2ff")
 
         # Visual user message with attachment badges if present
-        display_query = query.strip()
-        if attachments:
-            att_badges = " ".join([f"`󰏫 {os.path.basename(a)}`" for a in attachments])
-            display_query = f"{att_badges}\n\n{display_query}" if display_query else att_badges
-        self.messageAdded.emit("user", display_query)
+        if not already_displayed:
+            display_query = query.strip()
+            if attachments:
+                att_badges = " ".join([f"`󰏫 {os.path.basename(a)}`" for a in attachments])
+                display_query = f"{att_badges}\n\n{display_query}" if display_query else att_badges
+            self.messageAdded.emit("user", display_query)
 
         content = process_prompt(
             query,

@@ -1,9 +1,20 @@
 """Operating system and filesystem tools for Assistant."""
 
 import getpass
+import logging
 import os
+import re
 import shutil
 import subprocess
+import unicodedata
+
+try:
+    import pypdf
+    PYPDF_AVAILABLE = True
+except ImportError:
+    PYPDF_AVAILABLE = False
+
+logger = logging.getLogger("assistant.tools.os")
 
 TOOL_DEFINITIONS = [
     {
@@ -87,6 +98,60 @@ TOOL_DEFINITIONS = [
                     },
                 },
                 "required": ["app"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_files",
+            "description": "Fast, safe search for files in the local filesystem by name or keywords (case- and accent-insensitive, matches tokens in any order). Prefer this over execute_command/find when locating files or documents.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Keywords or partial filename to match in any order (e.g. 'dni olivia', 'cartera.ods', 'factura 2026').",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Optional root directory to search in (default: '~').",
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "Optional file extension filter without dot (e.g. 'pdf', 'jpg', 'ods').",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum number of matching file paths to return (default: 25).",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_document",
+            "description": "Inspect and extract readable text, page numbers, and interactive form fields from a PDF, Markdown (.md), or plain text (.txt) document on disk. Prefer this when the user asks to examine, summarize, or analyze a document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path to the document file (e.g. '~/Downloads/contrato.pdf' or '~/notes/readme.md').",
+                    },
+                    "pages": {
+                        "type": "string",
+                        "description": "Optional 1-indexed page range for PDFs (e.g. '1-5', '3', '1,3,5-7'). Omit to read all pages.",
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Maximum number of characters to return (default: 15000).",
+                    },
+                },
+                "required": ["path"],
             },
         },
     },
@@ -247,11 +312,13 @@ def resolve_fuzzy_target_path(raw_target):
 
 def read_file(path):
     try:
-        resolved = os.path.expanduser(path.strip())
+        resolved = resolve_fuzzy_target_path(path) or os.path.expanduser(path.strip())
         if not os.path.exists(resolved):
             return f"Error: File '{resolved}' does not exist."
         if not os.path.isfile(resolved):
             return f"Error: '{resolved}' is not a regular file."
+        if resolved.lower().endswith(".pdf"):
+            return inspect_document(resolved)
         with open(resolved, "r", encoding="utf-8", errors="replace") as f:
             content = f.read(50000)
         return f"--- File: {resolved} ---\n{content}"
@@ -413,7 +480,6 @@ def execute_command(command):
             "steam",
             "discord",
             "telegram-desktop",
-            "obsidian",
         ]
 
         # 1. Check if it's a TUI app that needs to be launched inside Kitty
@@ -471,3 +537,281 @@ def execute_command(command):
         return f"Error: Command timed out after 10 seconds. If launching a GUI app, please specify running it in the background."
     except Exception as e:
         return f"Error: {e}"
+
+
+_SEARCH_EXCLUDED_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    ".cache",
+    ".npm",
+    ".cargo",
+    ".rustup",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".tox",
+    "Trash",
+    ".mozilla",
+    "Steam",
+})
+
+
+def _normalize_text(text: str) -> str:
+    """Lowercase and strip diacritics for accent-insensitive matching."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _walk_scandir(root_path: str, ext: str = "", include_hidden: bool = False):
+    """Iterative os.scandir walker that prunes heavy/hidden directories early."""
+    stack = [root_path]
+    ext_suffix = f".{ext}" if ext else ""
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if not include_hidden and name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if name not in _SEARCH_EXCLUDED_DIRS:
+                                stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            if not ext_suffix or name.lower().endswith(ext_suffix):
+                                yield entry.path
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def _collect_files(root_path: str, ext: str = ""):
+    """Collect candidate files using fd when available, falling back to os.scandir."""
+    fd_bin = shutil.which("fd")
+    if fd_bin:
+        cmd = [fd_bin, "--type", "f", "--color", "never"]
+        for excluded in sorted(_SEARCH_EXCLUDED_DIRS):
+            cmd.extend(["-E", excluded])
+        if ext:
+            cmd.extend(["-e", ext])
+        cmd.extend([".", root_path])
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            if res.returncode in (0, 1):
+                return [line for line in res.stdout.splitlines() if line]
+        except (subprocess.SubprocessError, OSError):
+            pass
+
+    include_hidden = os.path.basename(root_path).startswith(".")
+    return list(_walk_scandir(root_path, ext=ext, include_hidden=include_hidden))
+
+
+def search_files(query: str = "", path: str = "~", extension: str = "", max_results: int = 25) -> str:
+    """Fast filesystem search matching all query tokens in any order."""
+    raw_path = (path or "~").strip()
+    resolved = resolve_fuzzy_target_path(raw_path) or os.path.expanduser(raw_path)
+    root_path = os.path.abspath(os.path.expanduser(resolved))
+
+    if not os.path.isdir(root_path):
+        return f"Error: Directory not found: {root_path}"
+
+    ext = (extension or "").strip().lstrip(".").lower()
+    tokens = [t for t in re.split(r"[\s/\\]+", _normalize_text(query or "")) if t]
+    if not tokens and not ext:
+        return "Error: Please provide a search query or file extension."
+
+    try:
+        limit = max(1, min(int(max_results or 25), 100))
+    except (TypeError, ValueError):
+        limit = 25
+
+    candidates = _collect_files(root_path, ext=ext)
+    scored = []
+    joined_query = " ".join(tokens)
+
+    for file_path in candidates:
+        norm_path = _normalize_text(file_path)
+        if tokens and not all(tok in norm_path for tok in tokens):
+            continue
+        basename = _normalize_text(os.path.basename(file_path))
+        stem = os.path.splitext(basename)[0]
+        exact_stem = 1 if (tokens and stem == joined_query) else 0
+        name_hits = sum(1 for tok in tokens if tok in basename)
+        scored.append((exact_stem, name_hits, -len(file_path), file_path))
+
+    if not scored:
+        desc = f"'{query}'" if query else f"*.{ext}"
+        return f"No files found matching {desc} in {raw_path}."
+
+    # Rank preliminary top slice, then stat only those few to tie-break by mtime
+    scored.sort(reverse=True)
+    top_slice = scored[: max(limit * 3, 60)]
+
+    def _mtime(p: str) -> float:
+        try:
+            return os.stat(p).st_mtime
+        except OSError:
+            return 0.0
+
+    ranked = sorted(
+        top_slice,
+        key=lambda item: (item[0], item[1], _mtime(item[3]), item[2]),
+        reverse=True,
+    )[:limit]
+
+    home = os.path.expanduser("~")
+    formatted = []
+    for _, _, _, fp in ranked:
+        display = f"~{fp[len(home):]}" if fp.startswith(home + os.sep) else fp
+        formatted.append(f"- {display}")
+
+    total = len(scored)
+    header = (
+        f"Found {total} matching file(s) (showing top {len(formatted)}):"
+        if total > len(formatted)
+        else f"Found {total} matching file(s):"
+    )
+    return header + "\n" + "\n".join(formatted)
+
+
+def _parse_page_range(pages: str, total_pages: int):
+    """Parse a 1-indexed page range string (e.g. '1-5,7') into sorted 0-indexed page indices."""
+    if not pages or not pages.strip():
+        return list(range(total_pages))
+
+    indices = set()
+    for part in pages.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            bounds = part.split("-", 1)
+            try:
+                start = max(1, int(bounds[0].strip()))
+                end = min(total_pages, int(bounds[1].strip()))
+                for p in range(start, end + 1):
+                    indices.add(p - 1)
+            except ValueError:
+                continue
+        else:
+            try:
+                p = int(part)
+                if 1 <= p <= total_pages:
+                    indices.add(p - 1)
+            except ValueError:
+                continue
+    return sorted(indices)
+
+
+def extract_pdf_text_and_forms(file_path: str, pages: str = ""):
+    """Extract readable text and interactive form fields from a PDF file using pypdf.
+
+    Returns ``(content_text, error_message)``.
+    """
+    if not PYPDF_AVAILABLE:
+        return "", "pypdf library is not installed in the environment."
+
+    try:
+        reader = pypdf.PdfReader(file_path)
+        total_pages = len(reader.pages)
+        target_indices = _parse_page_range(pages, total_pages)
+        if pages and not target_indices:
+            return "", f"Invalid or out-of-range page specification '{pages}' (PDF has {total_pages} pages)."
+
+        sections = []
+        page_chunks = []
+        for idx in target_indices:
+            text = (reader.pages[idx].extract_text() or "").strip()
+            if text:
+                page_chunks.append(f"--- Page {idx + 1}/{total_pages} ---\n{text}")
+
+        if page_chunks:
+            sections.append("\n\n".join(page_chunks))
+
+        # Extract interactive form fields if present
+        form_entries = []
+        try:
+            fields = reader.get_fields()
+            if fields:
+                for field_name, field_data in fields.items():
+                    val = getattr(field_data, "value", None)
+                    if val is not None:
+                        val_str = str(val).strip()
+                        if hasattr(val, "name") or (isinstance(val_str, str) and val_str.startswith("/")):
+                            val_str = val_str.lstrip("/")
+                        if val_str:
+                            alt = getattr(field_data, "alternate_name", None)
+                            label = f"{alt} ({field_name})" if alt and alt != field_name else field_name
+                            form_entries.append(f"- {label}: {val_str}")
+        except (AttributeError, KeyError, TypeError, ValueError) as fe:
+            logger.debug(f"Failed extracting form fields from {file_path}: {fe}")
+
+        if form_entries:
+            sections.append("--- PDF Form Fields & Inputs ---\n" + "\n".join(form_entries))
+
+        extracted_body = "\n\n".join(sections).strip()
+        return extracted_body, None
+    except Exception as e:
+        logger.warning(f"Failed to read PDF {file_path}: {e}")
+        return "", str(e)
+
+
+def extract_text_file(file_path: str):
+    """Extract text from a plain text or Markdown document with encoding fallbacks.
+
+    Returns ``(content_text, error_message)``.
+    """
+    for enc in ("utf-8", "latin-1", "cp1252"):
+        try:
+            with open(file_path, "r", encoding=enc) as f:
+                return f.read(), None
+        except UnicodeDecodeError:
+            continue
+        except OSError as e:
+            return "", str(e)
+    return "", "Could not decode text file with supported encodings."
+
+
+def inspect_document(path: str, pages: str = "", max_chars: int = 15000) -> str:
+    """Inspect and extract text from a PDF, Markdown, or plain text document."""
+    if not path or not path.strip():
+        return "Error: Please provide a document path."
+
+    resolved = resolve_fuzzy_target_path(path) or os.path.expanduser(path.strip())
+    if not os.path.exists(resolved):
+        return f"Error: File '{resolved}' does not exist."
+    if not os.path.isfile(resolved):
+        return f"Error: '{resolved}' is not a regular file."
+
+    try:
+        limit = max(1000, min(int(max_chars or 15000), 50000))
+    except (TypeError, ValueError):
+        limit = 15000
+
+    ext = os.path.splitext(resolved)[1].lower()
+    if ext == ".pdf":
+        content, err = extract_pdf_text_and_forms(resolved, pages=pages)
+        doc_label = "PDF"
+    else:
+        content, err = extract_text_file(resolved)
+        doc_label = "Markdown" if ext in (".md", ".markdown") else "Text"
+
+    if err:
+        return f"Error inspecting {doc_label} document '{resolved}': {err}"
+    if not content:
+        return f"Document '{resolved}' ({doc_label}) contains no extractable text."
+
+    total_len = len(content)
+    if total_len > limit:
+        content = (
+            content[:limit]
+            + f"\n\n[Truncated at {limit} of {total_len} chars. Pass 'pages' (for PDFs) or a higher 'max_chars' to read more.]"
+        )
+
+    return f"--- Document: {resolved} ({doc_label}) ---\n{content}"

@@ -20,10 +20,6 @@
       }
     }
   },
-  "obsidian": {
-    "api_key": "PASTE_YOUR_API_KEY_HERE",
-    "url": "https://127.0.0.1:27124"
-  },
   "voice": {
     "tts_engine": "online",
     "whisper_model": "~/.local/share/assistant/models/ggml-small.bin",

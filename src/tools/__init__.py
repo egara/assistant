@@ -2,13 +2,6 @@
 
 from .time import get_current_time, TOOL_DEFINITIONS as TIME_TOOLS
 from .weather import get_weather, TOOL_DEFINITIONS as WEATHER_TOOLS
-from .obsidian import (
-    search_obsidian,
-    read_obsidian,
-    write_obsidian,
-    configure_obsidian,
-    TOOL_DEFINITIONS as OBSIDIAN_TOOLS,
-)
 from .web import (
     deep_web_search,
     perform_web_search,
@@ -19,6 +12,10 @@ from .os import (
     write_file,
     replace_in_file,
     open_application,
+    search_files,
+    inspect_document,
+    extract_pdf_text_and_forms,
+    extract_text_file,
     execute_command,
     get_desktop_cache,
     resolve_fuzzy_target_path,
@@ -69,12 +66,6 @@ __all__ = [
     "get_surveillance_status",
     "surveillance_manager",
     "SURVEILLANCE_TOOLS",
-    # Obsidian
-    "search_obsidian",
-    "read_obsidian",
-    "write_obsidian",
-    "configure_obsidian",
-    "OBSIDIAN_TOOLS",
     # Web
     "deep_web_search",
     "perform_web_search",
@@ -84,6 +75,10 @@ __all__ = [
     "write_file",
     "replace_in_file",
     "open_application",
+    "search_files",
+    "inspect_document",
+    "extract_pdf_text_and_forms",
+    "extract_text_file",
     "execute_command",
     "get_desktop_cache",
     "resolve_fuzzy_target_path",

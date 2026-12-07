@@ -61,7 +61,6 @@ assistant/
     │   ├── dispatch.py        # Centralized tool execution & silent completion policy
     │   ├── time.py            # Real-time clock & IANA timezone resolution
     │   ├── weather.py         # Open-Meteo & wttr.in weather forecast tools
-    │   ├── obsidian.py        # Obsidian Local REST API integration
     │   ├── web.py             # SearXNG MCP priority & DuckDuckGo search fallback
     │   ├── os.py              # OS apps launcher (uwsm/kitty), bash execution & filesystem tools
     │   ├── knowledge.py       # Modular markdown knowledge queries & live keybindings
@@ -76,8 +75,9 @@ assistant/
     │   ├── __init__.py        # Exports ModelCatalog & AIGeneratorThread
     │   ├── catalog.py         # Model presets, endpoint discovery & selector structure
     │   └── generator.py       # Multi-round agentic loop worker & reasoning extraction
-    ├── voice/                 # Voice synthesis and audio playback package
-    │   ├── __init__.py        # Exports TTSWorkerThread & stop_all_media_playback
+    ├── voice/                 # Voice synthesis, ASR and audio playback package
+    │   ├── __init__.py        # Exports TTSWorkerThread, stop_all_media_playback & ASR helpers
+    │   ├── asr.py             # Streaming SSE (R2T2) & batch (Whisper) ASR client with fallback
     │   └── tts.py             # Piper/Edge-TTS synthesis, language detection & playback
     └── commands/              # Interactive slash command registry package
         ├── __init__.py        # Factory create_default_registry()
@@ -98,7 +98,7 @@ assistant/
   - UI command safety confirmation dialogs for non-whitelisted bash commands.
 
 * **Tools System (`src/tools/`)**:
-  - Each domain is isolated into its own module (`time`, `weather`, `obsidian`, `web`, `os`, `knowledge`, `hyprland`).
+  - Each domain is isolated into its own module (`time`, `weather`, `web`, `os`, `knowledge`, `hyprland`).
   - Exports JSON schemas (`TOOL_DEFINITIONS`) and execution functions cleanly aggregated in `src/tools/__init__.py`.
 
 * **Decision Router (`src/routing/`)**:

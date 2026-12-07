@@ -39,7 +39,7 @@ class PropertiesManager:
         if getattr(self, "_initialized", False):
             return
 
-        self.version = "1.4.0"
+        self.version = "1.5.0"
         self._listeners: Dict[str, List[Callable[[Any], None]]] = {}
 
         # 1. Base Directories & XDG Paths
@@ -72,14 +72,17 @@ class PropertiesManager:
         # Seed files if needed
         self._seed_user_knowledge()
 
-        # 3. Load config.json
+        # 3. Configure Rotating File Logger (before config load so errors are logged)
+        self._setup_logger()
+
+        # 4. Load config.json
         self._config: Dict[str, Any] = self._load_config()
 
-        # 4. Role Resolution
+        # 5. Role Resolution
         self.active_role = "default"
         self.active_role_prompt = self.get_role_prompt("default")
 
-        # 5. Dynamic Runtime Properties
+        # 6. Dynamic Runtime Properties
         self.is_voice_mode = (launch_mode == "--voice")
         self.tts_enabled = False
         self.active_model_key = ""
@@ -94,9 +97,6 @@ class PropertiesManager:
         self.active_reasoning_effort = str(default_reasoning).strip().lower()
         if self.active_reasoning_effort not in ("none", "low", "medium", "high"):
             self.active_reasoning_effort = "none"
-
-        # 6. Configure Rotating File Logger
-        self._setup_logger()
 
         self._initialized = True
 
@@ -261,10 +261,6 @@ class PropertiesManager:
         return self.get("voice", {})
 
     @property
-    def obsidian_config(self) -> Dict[str, Any]:
-        return self.get("obsidian", {})
-
-    @property
     def mcp_servers_config(self) -> Dict[str, Any]:
         return self.get("mcp_servers", {})
 
@@ -285,21 +281,6 @@ class PropertiesManager:
     @property
     def history_duration_minutes(self) -> int:
         return int(self.get("llm.history_duration_minutes", 15))
-
-    @property
-    def obsidian_api_key(self) -> str:
-        return str(self.get("obsidian.api_key", ""))
-
-    @property
-    def obsidian_url(self) -> str:
-        return str(self.get("obsidian.url", "https://127.0.0.1:27124"))
-
-    @property
-    def obsidian_headers(self) -> Dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.obsidian_api_key}",
-            "Accept": "application/json",
-        }
 
     # -------------------------------------------------------------------------
     # Runtime State Setters & Getters

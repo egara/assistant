@@ -22,6 +22,7 @@ ApplicationWindow {
     }
 
     property int activeAiIndex: -1
+    property int activeUserIndex: -1
     property bool userScrolledUp: false
     property bool isVoiceActive: false
     property bool isTtsActive: false
@@ -31,6 +32,37 @@ ApplicationWindow {
     property bool isReasoningSupported: false
     readonly property string monoFont: "JetBrainsMono Nerd Font Mono"
     readonly property int systemFontSize: window.font.pixelSize > 0 ? window.font.pixelSize : (window.font.pointSize > 0 ? Math.round(window.font.pointSize * 1.33) : 14)
+
+    function wrapCodeBlocks(text) {
+        if (!text) return "";
+        var maxChars = 58;
+        return text.replace(/(```[^\n]*\n)([\s\S]*?)((?:```|$))/g, function(match, header, body, footer) {
+            var lines = body.split("\n");
+            var wrappedLines = [];
+            for (var i = 0; i < lines.length; i++) {
+                var line = lines[i];
+                if (line.length <= maxChars) {
+                    wrappedLines.push(line);
+                } else {
+                    while (line.length > maxChars) {
+                        var chunk = line.substring(0, maxChars);
+                        var spaceIdx = chunk.lastIndexOf(" ");
+                        if (spaceIdx > 35) {
+                            wrappedLines.push(line.substring(0, spaceIdx));
+                            line = line.substring(spaceIdx + 1);
+                        } else {
+                            wrappedLines.push(chunk);
+                            line = line.substring(maxChars);
+                        }
+                    }
+                    if (line.length > 0) {
+                        wrappedLines.push(line);
+                    }
+                }
+            }
+            return header + wrappedLines.join("\n") + footer;
+        });
+    }
 
     function getReasoningLabel(effort) {
         if (!isReasoningSupported) {
@@ -101,9 +133,31 @@ ApplicationWindow {
 
             if (role === "ai") {
                 activeAiIndex = chatModel.count - 1;
+                activeUserIndex = -1;
+            } else if (role === "user") {
+                activeUserIndex = -1;
             }
 
             chatListView.positionViewAtEnd();
+        }
+        function onUserTranscriptUpdated(msgText) {
+            userScrolledUp = false;
+            if (activeUserIndex >= 0 && activeUserIndex < chatModel.count && chatModel.get(activeUserIndex).role === "user") {
+                chatModel.setProperty(activeUserIndex, "msgText", msgText);
+            } else {
+                chatModel.append({
+                    "role": "user",
+                    "msgText": msgText
+                });
+                activeUserIndex = chatModel.count - 1;
+            }
+            chatListView.positionViewAtEnd();
+        }
+        function onUserTranscriptCancelled() {
+            if (activeUserIndex >= 0 && activeUserIndex < chatModel.count && chatModel.get(activeUserIndex).role === "user") {
+                chatModel.remove(activeUserIndex);
+            }
+            activeUserIndex = -1;
         }
         function onMessageAppended(newText) {
             if (activeAiIndex >= 0 && activeAiIndex < chatModel.count) {
@@ -140,6 +194,7 @@ ApplicationWindow {
         function onChatCleared() {
             chatModel.clear();
             activeAiIndex = -1;
+            activeUserIndex = -1;
             userScrolledUp = false;
         }
         function onVisionSupportedChanged(supported) {
@@ -274,10 +329,12 @@ ApplicationWindow {
 
                 Text {
                     id: textMetric
-                    text: role === "approval" ? "󰀦 **Action Required**\n\nThe AI wants to execute an unverified command:\n\n`" + msgText + "`" : msgText
+                    text: role === "approval" ? "󰀦 **Action Required**\n\nThe AI wants to execute an unverified command:\n\n`" + msgText + "`" : window.wrapCodeBlocks(msgText)
                     textFormat: Text.MarkdownText
                     font.family: window.monoFont
                     font.pixelSize: window.systemFontSize
+                    wrapMode: Text.Wrap
+                    width: contentCol.maxWidth
                     visible: false
                 }
 
@@ -916,7 +973,7 @@ ApplicationWindow {
                             }
 
                             Text {
-                                text: "About (v1.4.0)"
+                                text: "About (v1.5.0)"
                                 color: "#828c99"
                                 font.family: window.monoFont
                                 font.pixelSize: 11

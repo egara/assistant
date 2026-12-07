@@ -8,12 +8,13 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from tools.hyprland import manage_desktop
 from tools.knowledge import get_system_knowledge
-from tools.obsidian import read_obsidian, search_obsidian, write_obsidian
 from tools.os import (
     execute_command as os_execute_command,
     open_application,
     read_file,
     replace_in_file,
+    search_files,
+    inspect_document,
     write_file,
 )
 from tools.time import get_current_time
@@ -78,12 +79,6 @@ def dispatch_tool(
             ),
             True,
         )
-    if tool_name == "obsidian_search":
-        return search_obsidian(args.get("query", "")), False
-    if tool_name == "obsidian_read":
-        return read_obsidian(args.get("filename", "")), False
-    if tool_name == "obsidian_write":
-        return write_obsidian(args.get("filename", ""), args.get("content", "")), True
     if tool_name == "manage_desktop":
         results = manage_desktop(
             args.get("action", ""),
@@ -93,6 +88,25 @@ def dispatch_tool(
         return results, results.startswith("Success")
     if tool_name == "get_system_knowledge":
         return get_system_knowledge(args.get("topic", "index")), False
+    if tool_name == "search_files":
+        return (
+            search_files(
+                query=args.get("query", ""),
+                path=args.get("path", "~"),
+                extension=args.get("extension", ""),
+                max_results=args.get("max_results", 25),
+            ),
+            False,
+        )
+    if tool_name == "inspect_document":
+        return (
+            inspect_document(
+                path=args.get("path", ""),
+                pages=args.get("pages", ""),
+                max_chars=args.get("max_chars", 15000),
+            ),
+            False,
+        )
     if tool_name == "execute_command":
         cmd = args.get("command", "")
         results = execute_command_safe(cmd)

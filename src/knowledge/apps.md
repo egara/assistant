@@ -14,7 +14,6 @@ All desktop applications should be opened using `open_application(app='...', tar
 ## 3. Editors & IDEs
 - **`zed`** / **`zeditor`** (GUI): High-performance code editor.
 - **`neovim`** / **`nvim`** (TUI): Modern extensible vim editor in terminal.
-- **`obsidian`** (GUI): Markdown knowledge base and note-taking vault.
 
 ## 4. Media & Audio/Video Players
 - **`xdg-open`** (System Default): The primary and recommended method to open any document, audio file, or video file. SicOS automatically maps file types to default apps (`qmmp` for MP3/audio, `vlc` for video, `papers` for PDF, `feh` for images, `zed` for code/text).

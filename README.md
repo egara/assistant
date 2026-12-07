@@ -5,7 +5,7 @@
 
 Assistant is a native, agentic AI desktop assistant built specifically for Linux environments. Instead of living inside a restricted web browser sandbox, Assistant runs as a lightweight native PyQt6 GUI that bridges your offline (or online) LLM directly to your window manager, clipboard, active application context, and file system.
 
-It can see your screen, read your copied text or binary clipboard assets, organize your Obsidian vaults, run local bash commands with interactive UI safety prompts, and hold spoken conversations with automatic multilingual speech-to-text and optional text-to-speech.
+It can see your screen, read your copied text or binary clipboard assets, run local bash commands with interactive UI safety prompts, and hold spoken conversations with automatic multilingual speech-to-text and optional text-to-speech.
 
 ---
 
@@ -152,10 +152,6 @@ Create directory `mkdir -p ~/.config/assistant` and save the following structure
       "priority": 10,
       "description": "Internet search via local SearXNG instance."
     }
-  },
-  "obsidian": {
-    "api_key": "YOUR_OBSIDIAN_REST_API_KEY",
-    "url": "https://127.0.0.1:27124"
   }
 }
 ```
@@ -412,29 +408,23 @@ This block configures Assistant's multi-model intelligence engine. It supports m
   * **`base_url`** *(String)*: Endpoint of the OpenAI-compatible inference server.
   * **`api_key`** *(String)*: Authentication token (`"sk-none"` for local servers).
   * **`vision_enabled`** *(Boolean)*: Enables base64 vision payloads via screen/clipboard capture.
-  * **`supports_thinking`** *(Boolean, Optional)*: Manually force reasoning capability on or off. When omitted, Assistant automatically probes the provider endpoint (`/api/show` and `/api/tags` on Ollama) and applies reasoning model heuristics.
+  * **`supports_thinking`** *(Boolean, Optional)*: Manually force reasoning capability on or off. When omitted, Assistant inspects `/v1/models` metadata (`capabilities` / `supported_parameters`, used by FastFlowLM and OpenRouter-style servers), probes Ollama endpoints (`/api/show` and `/api/tags`), and applies reasoning model heuristics.
+  * **`extra_body`** *(Object, Optional)*: Static provider-specific JSON parameters forwarded via `extra_body` on every completion request for this model (e.g., `{"think": false}` or `{"chat_template_kwargs": {"enable_thinking": false}}`).
+  * **`reasoning_params`** *(Object, Optional)*: Declarative per-effort parameter mapping (`"none"`, `"low"`, `"medium"`, `"high"`) that overrides the default `reasoning_effort` payload for this model. Standard OpenAI fields (`reasoning_effort`, `temperature`, `max_tokens`, etc.) are applied as top-level arguments, while provider-specific keys (such as `think` or `chat_template_kwargs`) are automatically routed into `extra_body`. Example for combining parameters when disabling thinking:
+    ```json
+    "reasoning_params": {
+      "none": {
+        "reasoning_effort": "none",
+        "think": false
+      }
+    }
+    ```
   * **`timeout`** *(Float, Optional)*: Request timeout in seconds (defaults to `180.0`). Prevents unexpected cuts during large context prefill sequences.
   * **`provider_name`** *(String, Optional)*: Informational label (e.g., `"local"`, `"groq"`).
   * **`max_tool_rounds`** *(Integer, Optional)*: Maximum number of chained tool-execution rounds per user request (defaults to `6`, hard-capped at `12`). The final allowed round withholds the tools schema to force a plain text answer. Raise it for strong agentic models that chain several searches before answering, or lower it for lightweight models to keep them on a tight budget. If a turn ends without any result, a visible fallback message is shown instead of leaving the request unanswered.
 
 > [!NOTE]
 > **Backward Compatibility**: If you use the classic format with a single `model` and `fallback`, Assistant automatically maps them into the models catalog as `primary` and `fallback`.
-
----
-
-### 2. The `"obsidian"` Block
-
-Enables agentic integration with your local personal knowledge graph.
-
-```json
-"obsidian": {
-    "api_key": "PASTE_YOUR_API_KEY_HERE",
-    "url": "https://127.0.0.1:27124"
-}
-```
-
-* **`api_key`** *(String)*: The authentication token generated inside your Obsidian application under *Settings -> Local REST API -> Auth Tokens*.
-* **`url`** *(String)*: The HTTPS server link exposed locally by the Obsidian API plugin.
 
 ---
 
@@ -453,6 +443,10 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
         "endpoint": "http://127.0.0.1:52625/v1/audio/transcriptions",
         "model": "whisper",
         "language": "es",
+        "stream": false,
+        "chunk_size_ms": 320,
+        "unfixed_token_num": 1,
+        "prompt": "Hyprland, SicOS, NixOS, FastFlowLM",
         "timeout": 10.0
     },
     "tts_local_models": {
@@ -466,11 +460,18 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
 }
 ```
 
-* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via an OpenAI-compatible transcription endpoint (such as FastFlowLM running with `--asr 1`):
-    * **`enabled`** *(Boolean)*: Enables remote ASR (defaults to `true` when the block is present).
+* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via one or more OpenAI-compatible transcription endpoints (such as FastFlowLM running `--asr whisper-v3:turbo` or streaming `--asr r2t2:1.7b`). Supports either a single profile object or a dictionary/list of named profiles with `priority` (similar to `mcp_servers`):
+    * **Multi-Profile Auto-Discovery**: When multiple ASR profiles are defined, Assistant probes `/v1/models` on each reachable provider and automatically selects the highest-priority profile (lowest `priority` number, defaults to `100`) whose `model` is currently loaded, cascading on failure.
+    * **`enabled`** *(Boolean)*: Enables the ASR profile (defaults to `true`).
+    * **`priority`** *(Integer, Optional)*: Selection priority when multiple profiles are configured (lower number = higher priority, defaults to `100`).
     * **`endpoint`** *(String)*: OpenAI-compatible audio transcriptions endpoint (e.g. `http://127.0.0.1:52625/v1/audio/transcriptions`).
-    * **`model`** *(String)*: Model identifier passed to the endpoint (defaults to `"whisper"`).
-    * **`language`** *(String, Optional)*: ISO language code hint (e.g. `"es"` or `"en"`).
+    * **`model`** *(String)*: Model identifier passed to the endpoint (e.g. `"whisper"` or `"r2t2:1.7b"`, defaults to `"whisper"`).
+    * **`language`** *(String, Optional)*: ISO language code or language name hint (e.g. `"es"` or `"en"`). Strongly recommended for short voice clips with R2T2.
+    * **`stream`** *(Boolean, Optional)*: Enables Server-Sent Events (`transcript.text.delta`) streaming in the GUI for streaming ASR models such as R2T2 (defaults to `false`).
+    * **`chunk_size_ms`** *(Integer, Optional)*: Audio chunk size in milliseconds (`80`–`2000`, e.g. `320` or `480` for interactive low-latency R2T2).
+    * **`unfixed_token_num`** *(Integer, Optional)*: Number of trailing tokens held back before emitting to prevent text rewrites in R2T2 (defaults to `1` on the server).
+    * **`prompt`** *(String, Optional)*: Context / hot-words hint (proper nouns, acronyms, technical terms) to improve recognition accuracy.
+    * **`response_format`** *(String, Optional)*: Output format when `stream` is `false` (e.g. `"json"` or `"text"`).
     * **`timeout`** *(Float, Optional)*: Request timeout in seconds before falling back (defaults to `10.0`).
     * **`api_key`** *(String, Optional)*: Optional Bearer token for remote ASR providers.
     * **Automatic Fallback**: If the remote ASR endpoint is unreachable or errors out, Assistant seamlessly falls back to the local CPU `whisper-cli`.
@@ -512,7 +513,7 @@ You can configure multiple MCP servers for the same service (e.g., a local Docke
 }
 ```
 
-* **Startup Probe & Redundancy Resolution**: Upon startup, Assistant tests connectivity to all configured MCP servers in parallel. For each group of servers sharing the same `type`, Assistant elects the responsive server with the **highest priority** as active. Other responsive instances in the same group remain in standby.
+* **Non-Blocking Startup Probe & Redundancy Resolution**: On launch, Assistant probes all configured MCP servers in parallel on a background thread, so unreachable hosts (which can stall up to OS-level TCP timeouts) never delay application startup. Discovered tools are merged into the tool catalog as soon as the probe completes. For each group of servers sharing the same `type`, Assistant elects the responsive server with the **highest priority** as active. Other responsive instances in the same group remain in standby. Probe timeouts are enforced inside the event loop (`asyncio.wait_for`), guaranteeing a hard ~2.5s deadline per server instead of waiting for OS-level TCP connection timeouts.
 * **Warm Disconnection Notice**: If the active MCP server goes down during the session, Assistant immediately informs the user that the server has become unavailable, prompting a restart to re-probe available candidates without hanging or getting stuck.
 * **`url`** *(String)*: The HTTP/SSE endpoint of the running MCP server.
 * **`transport`** *(String)*: The transport protocol (`"sse"` or `"streamable_http"`).
@@ -578,8 +579,8 @@ Tool categories routed by the decision engine:
 * `conversational`: Pure chit-chat, explanations, or code guidance. No tools injected (saves context and avoids hallucinations).
 * `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `get_system_knowledge`).
 * `vision`: Screen visual inspection, screenshot capture, and webcam surveillance mode (`take_screenshot`, `start_surveillance`, `stop_surveillance`, `get_surveillance_status`).
-* `filesystem`: File manipulation (`read_file`, `write_file`, `replace_in_file`, `execute_command`).
-* `notes`: Local Obsidian vault actions (`obsidian_search`, `obsidian_read`, `obsidian_write`).
+* `filesystem`: File manipulation, fast search, document inspection, and opening files (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `open_application`).
+* `terminal`: Shell command execution and OS status queries (`execute_command`).
 * `weather`: Open-Meteo weather lookups (`get_weather`).
 * `cinema`: Cinema showtimes and movie listings from Tu Cine (`get_cinema_showtimes`).
 * `web_search`: Internet search via SearXNG MCP or DuckDuckGo (`web_search`).
@@ -721,15 +722,14 @@ The codebase follows a modular design separating configuration and properties, e
 * **`src/llm/generator.py`**: Multi-round agentic loop worker (`AIGeneratorThread`, `extract_reasoning`), streaming tokens, DeepSeek/GLM reasoning capture, dynamic `reasoning_effort` passing with failure-tolerant error shielding, command approval safety checks, and loop prevention.
 * **`src/llm/catalog.py`**: Multi-model intelligence manager (`ModelCatalog`) managing presets, OpenAI client instantiation, runtime model catalog, endpoint discovery (`/models`), runtime capability probing (`/api/show`, `/api/tags`), and QML selector grouping.
 * **`src/tools/dispatch.py`**: Domain-wide tool dispatcher (`dispatch_tool`) mapping tool calls to implementations and evaluating silent desktop completion policies.
-* **`src/mcp_client/manager.py`**: Model Context Protocol client manager (`MCPManager`) coordinating SSE/HTTP transport connections, dynamic tool discovery, and remote tool execution.
+* **`src/mcp_client/manager.py`**: Model Context Protocol client manager (`MCPManager`) coordinating SSE/HTTP transport connections, non-blocking background tool discovery (event-loop enforced timeouts), and remote tool execution.
 * **`src/commands/`**: Command/Registry pattern implementing interactive slash commands (`/new`, `/reset`, `/clear`, `/help`, `/about`, `/voice`, `/tts`, `/model`, `/reasoning`, `/role`, `/mcp`) through decoupled modules (`session.py`, `system.py`, `voice.py`, `model.py`, `reasoning.py`, `role.py`, `mcp.py`).
 * **`src/routing/routing.py`**: Encapsulates `DecisionRouter` for FastFlowLM / d3:edge System One categorization, dynamic category-to-tools resolution, latency measurement, and fallback handling.
 * **`src/tools/time.py`**: Local time/date resolution with IANA timezone support (`get_current_time`).
 * **`src/tools/weather.py`**: Weather forecast resolution with Open-Meteo & wttr.in fallback (`get_weather`).
 * **`src/tools/cinema.py`**: Free and native cinema showtimes and movie schedule extractor based on Tu Cine / `tucine.app` (`get_cinema_showtimes`).
-* **`src/tools/obsidian.py`**: Obsidian Local REST API connector (`search_obsidian`, `read_obsidian`, `write_obsidian`).
 * **`src/tools/web.py`**: Web search with SearXNG MCP priority and DuckDuckGo fallback (`perform_web_search`).
-* **`src/tools/os.py`**: OS, desktop app discovery (`uwsm app` / `kitty`), and filesystem operations (`read_file`, `write_file`, `replace_in_file`, `open_application`, `execute_command`).
+* **`src/tools/os.py`**: OS, desktop app discovery (`uwsm app` / `kitty`), and filesystem operations (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `open_application`, `execute_command`).
 * **`src/tools/knowledge.py`**: SicOS markdown knowledge base queries and dynamic compositor shortcuts (`get_system_knowledge`, `get_sicos_shortcuts`).
 * **`src/tools/hyprland.py`**: Versioned Hyprland dispatch, recipe management, and auto-discovery (`manage_desktop`, `load_hyprland_recipes`, `discover_and_learn_action`).
 
@@ -747,11 +747,12 @@ The codebase follows a modular design separating configuration and properties, e
 4. `read_file(path)`: Directly reads the contents of any file on the local filesystem.
 5. `write_file(path, content)`: Creates or updates local files with specified content and creates directories if necessary.
 6. `replace_in_file(path, target, replacement)`: Finds and replaces text within an existing file.
-7. `obsidian_search` / `obsidian_read` / `obsidian_write`: Manages notes using the encrypted Obsidian Local REST API.
-8. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
-9. `execute_command(command)`: Runs local bash pipelines (with detached background execution for GUI apps).
-10. `get_system_knowledge(topic)`: Consults SicOS modular system knowledge or live Hyprland shortcuts. Topics include `'index'`, `'hardware'` (audio volume with `wpctl`, brightness with `brightnessctl`, display scaling), `'apps'` (installed desktop tools & TUIs), `'hyprland'` (window management & layouts), or `'shortcuts'` (live compositor keybindings via `hyprctl binds`).
-11. **Dynamic MCP Tools**: Any additional tools exposed by configured MCP servers (e.g. `current_time`, `convert_time`, `searxng_web_search`, etc.).
+7. `search_files(query, path, extension, max_results)`: Fast, read-only filesystem search using `fd` (with an `os.scandir` fallback), matching query tokens in any order (case- and accent-insensitive).
+8. `inspect_document(path, pages, max_chars)`: Extracts readable text, page numbers, and interactive form fields from PDF (`pypdf`), Markdown, and plain text documents, with optional 1-indexed page ranges.
+9. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
+8. `execute_command(command)`: Runs local bash pipelines (with detached background execution for GUI apps).
+9. `get_system_knowledge(topic)`: Consults SicOS modular system knowledge or live Hyprland shortcuts. Topics include `'index'`, `'hardware'` (audio volume with `wpctl`, brightness with `brightnessctl`, display scaling), `'apps'` (installed desktop tools & TUIs), `'hyprland'` (window management & layouts), or `'shortcuts'` (live compositor keybindings via `hyprctl binds`).
+10. **Dynamic MCP Tools**: Any additional tools exposed by configured MCP servers (e.g. `current_time`, `convert_time`, `searxng_web_search`, etc.).
 
 ### Execution Safety Guardrails & Threading Isolation
 Assistant classifies all system bash commands before executing them:
