@@ -32,12 +32,6 @@ def _ensure_glib_schemas():
 
 _ensure_glib_schemas()
 
-try:
-    import pypdf
-    PYPDF_AVAILABLE = True
-except ImportError:
-    PYPDF_AVAILABLE = False
-
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QFileDialog
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QAction, QPainterPath
 from PyQt6.QtQml import QQmlApplicationEngine
@@ -60,6 +54,10 @@ from tools import (
     write_file,
     replace_in_file,
     open_application,
+    search_files,
+    inspect_document,
+    extract_pdf_text_and_forms,
+    extract_text_file,
     execute_command,
     get_desktop_cache,
     resolve_fuzzy_target_path,
@@ -199,74 +197,6 @@ def resolve_tools_for_query(user_query, recent_context="", base_url=""):
     )
 
 
-def _extract_pdf_text_and_forms(file_path):
-    """
-    Extract readable text and interactive form fields from a PDF file using pypdf.
-    Returns (content_text, error_message).
-    """
-    if not PYPDF_AVAILABLE:
-        return "", "pypdf library is not installed in the environment."
-
-    try:
-        reader = pypdf.PdfReader(file_path)
-        sections = []
-
-        # 1. Extract plain text page by page
-        page_chunks = []
-        for idx, page in enumerate(reader.pages):
-            text = (page.extract_text() or "").strip()
-            if text:
-                page_chunks.append(f"--- Page {idx + 1} ---\n{text}")
-
-        if page_chunks:
-            sections.append("\n\n".join(page_chunks))
-
-        # 2. Extract interactive form fields if present
-        form_entries = []
-        try:
-            fields = reader.get_fields()
-            if fields:
-                for field_name, field_data in fields.items():
-                    val = getattr(field_data, "value", None)
-                    if val is not None:
-                        val_str = str(val).strip()
-                        # Clean up NameObject slashes (e.g. /Yes -> Yes)
-                        if hasattr(val, "name") or (isinstance(val_str, str) and val_str.startswith("/")):
-                            val_str = val_str.lstrip("/")
-                        if val_str:
-                            alt = getattr(field_data, "alternate_name", None)
-                            label = f"{alt} ({field_name})" if alt and alt != field_name else field_name
-                            form_entries.append(f"- {label}: {val_str}")
-        except Exception as fe:
-            logger.debug(f"Failed extracting form fields from {file_path}: {fe}")
-
-        if form_entries:
-            sections.append("--- PDF Form Fields & Inputs ---\n" + "\n".join(form_entries))
-
-        extracted_body = "\n\n".join(sections).strip()
-        return extracted_body, None
-    except Exception as e:
-        logger.warning(f"Failed to read PDF attachment {file_path}: {e}")
-        return "", str(e)
-
-
-def _extract_text_file(file_path):
-    """
-    Extract text from a plain text or markdown document with encoding fallbacks.
-    Returns (content_text, error_message).
-    """
-    encodings = ["utf-8", "latin-1", "cp1252"]
-    for enc in encodings:
-        try:
-            with open(file_path, "r", encoding=enc) as f:
-                return f.read(), None
-        except UnicodeDecodeError:
-            continue
-        except OSError as e:
-            return "", str(e)
-    return "", "Could not decode text file with supported encodings."
-
-
 def process_prompt(user_query, attached_files=None, vision_supported=True):
     """
     Format prompt into standard text or multimodal OpenAI payload.
@@ -304,7 +234,7 @@ def process_prompt(user_query, attached_files=None, vision_supported=True):
                 non_image_notes.append(f"[Attached Image: {file_name} (Vision disabled for current model)]")
 
         elif ext == ".pdf" or mime_type == "application/pdf":
-            content, err = _extract_pdf_text_and_forms(file_path)
+            content, err = extract_pdf_text_and_forms(file_path)
             if content:
                 document_parts.append(f"### Attached Document: {file_name} (PDF)\n```\n{content}\n```")
             else:
@@ -312,7 +242,7 @@ def process_prompt(user_query, attached_files=None, vision_supported=True):
                 non_image_notes.append(f"[Attached PDF: {file_name}{reason}]")
 
         elif ext in [".txt", ".md", ".markdown"] or mime_type.startswith("text/"):
-            content, err = _extract_text_file(file_path)
+            content, err = extract_text_file(file_path)
             if content:
                 doc_type = "Markdown" if ext in [".md", ".markdown"] else "Plain Text"
                 document_parts.append(f"### Attached Document: {file_name} ({doc_type})\n```\n{content}\n```")

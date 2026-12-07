@@ -27,7 +27,7 @@ DEFAULT_CATEGORIES: Dict[str, List[str]] = {
         "stop_surveillance",
         "get_surveillance_status",
     ],
-    "filesystem": ["read_file", "write_file", "replace_in_file", "search_files", "execute_command"],
+    "filesystem": ["read_file", "write_file", "replace_in_file", "search_files", "inspect_document", "execute_command"],
     "weather": ["get_weather"],
     "cinema": ["get_cinema_showtimes"],
     "web_search": ["web_search"],

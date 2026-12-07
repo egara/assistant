@@ -1,11 +1,20 @@
 """Operating system and filesystem tools for Assistant."""
 
 import getpass
+import logging
 import os
 import re
 import shutil
 import subprocess
 import unicodedata
+
+try:
+    import pypdf
+    PYPDF_AVAILABLE = True
+except ImportError:
+    PYPDF_AVAILABLE = False
+
+logger = logging.getLogger("assistant.tools.os")
 
 TOOL_DEFINITIONS = [
     {
@@ -118,6 +127,31 @@ TOOL_DEFINITIONS = [
                     },
                 },
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_document",
+            "description": "Inspect and extract readable text, page numbers, and interactive form fields from a PDF, Markdown (.md), or plain text (.txt) document on disk. Prefer this when the user asks to examine, summarize, or analyze a document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path to the document file (e.g. '~/Downloads/contrato.pdf' or '~/notes/readme.md').",
+                    },
+                    "pages": {
+                        "type": "string",
+                        "description": "Optional 1-indexed page range for PDFs (e.g. '1-5', '3', '1,3,5-7'). Omit to read all pages.",
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Maximum number of characters to return (default: 15000).",
+                    },
+                },
+                "required": ["path"],
             },
         },
     },
@@ -278,11 +312,13 @@ def resolve_fuzzy_target_path(raw_target):
 
 def read_file(path):
     try:
-        resolved = os.path.expanduser(path.strip())
+        resolved = resolve_fuzzy_target_path(path) or os.path.expanduser(path.strip())
         if not os.path.exists(resolved):
             return f"Error: File '{resolved}' does not exist."
         if not os.path.isfile(resolved):
             return f"Error: '{resolved}' is not a regular file."
+        if resolved.lower().endswith(".pdf"):
+            return inspect_document(resolved)
         with open(resolved, "r", encoding="utf-8", errors="replace") as f:
             content = f.read(50000)
         return f"--- File: {resolved} ---\n{content}"
@@ -642,3 +678,140 @@ def search_files(query: str = "", path: str = "~", extension: str = "", max_resu
         else f"Found {total} matching file(s):"
     )
     return header + "\n" + "\n".join(formatted)
+
+
+def _parse_page_range(pages: str, total_pages: int):
+    """Parse a 1-indexed page range string (e.g. '1-5,7') into sorted 0-indexed page indices."""
+    if not pages or not pages.strip():
+        return list(range(total_pages))
+
+    indices = set()
+    for part in pages.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            bounds = part.split("-", 1)
+            try:
+                start = max(1, int(bounds[0].strip()))
+                end = min(total_pages, int(bounds[1].strip()))
+                for p in range(start, end + 1):
+                    indices.add(p - 1)
+            except ValueError:
+                continue
+        else:
+            try:
+                p = int(part)
+                if 1 <= p <= total_pages:
+                    indices.add(p - 1)
+            except ValueError:
+                continue
+    return sorted(indices)
+
+
+def extract_pdf_text_and_forms(file_path: str, pages: str = ""):
+    """Extract readable text and interactive form fields from a PDF file using pypdf.
+
+    Returns ``(content_text, error_message)``.
+    """
+    if not PYPDF_AVAILABLE:
+        return "", "pypdf library is not installed in the environment."
+
+    try:
+        reader = pypdf.PdfReader(file_path)
+        total_pages = len(reader.pages)
+        target_indices = _parse_page_range(pages, total_pages)
+        if pages and not target_indices:
+            return "", f"Invalid or out-of-range page specification '{pages}' (PDF has {total_pages} pages)."
+
+        sections = []
+        page_chunks = []
+        for idx in target_indices:
+            text = (reader.pages[idx].extract_text() or "").strip()
+            if text:
+                page_chunks.append(f"--- Page {idx + 1}/{total_pages} ---\n{text}")
+
+        if page_chunks:
+            sections.append("\n\n".join(page_chunks))
+
+        # Extract interactive form fields if present
+        form_entries = []
+        try:
+            fields = reader.get_fields()
+            if fields:
+                for field_name, field_data in fields.items():
+                    val = getattr(field_data, "value", None)
+                    if val is not None:
+                        val_str = str(val).strip()
+                        if hasattr(val, "name") or (isinstance(val_str, str) and val_str.startswith("/")):
+                            val_str = val_str.lstrip("/")
+                        if val_str:
+                            alt = getattr(field_data, "alternate_name", None)
+                            label = f"{alt} ({field_name})" if alt and alt != field_name else field_name
+                            form_entries.append(f"- {label}: {val_str}")
+        except (AttributeError, KeyError, TypeError, ValueError) as fe:
+            logger.debug(f"Failed extracting form fields from {file_path}: {fe}")
+
+        if form_entries:
+            sections.append("--- PDF Form Fields & Inputs ---\n" + "\n".join(form_entries))
+
+        extracted_body = "\n\n".join(sections).strip()
+        return extracted_body, None
+    except Exception as e:
+        logger.warning(f"Failed to read PDF {file_path}: {e}")
+        return "", str(e)
+
+
+def extract_text_file(file_path: str):
+    """Extract text from a plain text or Markdown document with encoding fallbacks.
+
+    Returns ``(content_text, error_message)``.
+    """
+    for enc in ("utf-8", "latin-1", "cp1252"):
+        try:
+            with open(file_path, "r", encoding=enc) as f:
+                return f.read(), None
+        except UnicodeDecodeError:
+            continue
+        except OSError as e:
+            return "", str(e)
+    return "", "Could not decode text file with supported encodings."
+
+
+def inspect_document(path: str, pages: str = "", max_chars: int = 15000) -> str:
+    """Inspect and extract text from a PDF, Markdown, or plain text document."""
+    if not path or not path.strip():
+        return "Error: Please provide a document path."
+
+    resolved = resolve_fuzzy_target_path(path) or os.path.expanduser(path.strip())
+    if not os.path.exists(resolved):
+        return f"Error: File '{resolved}' does not exist."
+    if not os.path.isfile(resolved):
+        return f"Error: '{resolved}' is not a regular file."
+
+    try:
+        limit = max(1000, min(int(max_chars or 15000), 50000))
+    except (TypeError, ValueError):
+        limit = 15000
+
+    ext = os.path.splitext(resolved)[1].lower()
+    if ext == ".pdf":
+        content, err = extract_pdf_text_and_forms(resolved, pages=pages)
+        doc_label = "PDF"
+    else:
+        content, err = extract_text_file(resolved)
+        doc_label = "Markdown" if ext in (".md", ".markdown") else "Text"
+
+    if err:
+        return f"Error inspecting {doc_label} document '{resolved}': {err}"
+    if not content:
+        return f"Document '{resolved}' ({doc_label}) contains no extractable text."
+
+    total_len = len(content)
+    if total_len > limit:
+        content = (
+            content[:limit]
+            + f"\n\n[Truncated at {limit} of {total_len} chars. Pass 'pages' (for PDFs) or a higher 'max_chars' to read more.]"
+        )
+
+    return f"--- Document: {resolved} ({doc_label}) ---\n{content}"

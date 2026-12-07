@@ -14,6 +14,7 @@ from tools.os import (
     read_file,
     replace_in_file,
     search_files,
+    inspect_document,
     write_file,
 )
 from tools.time import get_current_time
@@ -94,6 +95,15 @@ def dispatch_tool(
                 path=args.get("path", "~"),
                 extension=args.get("extension", ""),
                 max_results=args.get("max_results", 25),
+            ),
+            False,
+        )
+    if tool_name == "inspect_document":
+        return (
+            inspect_document(
+                path=args.get("path", ""),
+                pages=args.get("pages", ""),
+                max_chars=args.get("max_chars", 15000),
             ),
             False,
         )

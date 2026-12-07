@@ -579,7 +579,7 @@ Tool categories routed by the decision engine:
 * `conversational`: Pure chit-chat, explanations, or code guidance. No tools injected (saves context and avoids hallucinations).
 * `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `get_system_knowledge`).
 * `vision`: Screen visual inspection, screenshot capture, and webcam surveillance mode (`take_screenshot`, `start_surveillance`, `stop_surveillance`, `get_surveillance_status`).
-* `filesystem`: File manipulation and fast search (`read_file`, `write_file`, `replace_in_file`, `search_files`, `execute_command`).
+* `filesystem`: File manipulation and fast search/inspection (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `execute_command`).
 * `weather`: Open-Meteo weather lookups (`get_weather`).
 * `cinema`: Cinema showtimes and movie listings from Tu Cine (`get_cinema_showtimes`).
 * `web_search`: Internet search via SearXNG MCP or DuckDuckGo (`web_search`).
@@ -728,7 +728,7 @@ The codebase follows a modular design separating configuration and properties, e
 * **`src/tools/weather.py`**: Weather forecast resolution with Open-Meteo & wttr.in fallback (`get_weather`).
 * **`src/tools/cinema.py`**: Free and native cinema showtimes and movie schedule extractor based on Tu Cine / `tucine.app` (`get_cinema_showtimes`).
 * **`src/tools/web.py`**: Web search with SearXNG MCP priority and DuckDuckGo fallback (`perform_web_search`).
-* **`src/tools/os.py`**: OS, desktop app discovery (`uwsm app` / `kitty`), and filesystem operations (`read_file`, `write_file`, `replace_in_file`, `search_files`, `open_application`, `execute_command`).
+* **`src/tools/os.py`**: OS, desktop app discovery (`uwsm app` / `kitty`), and filesystem operations (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `open_application`, `execute_command`).
 * **`src/tools/knowledge.py`**: SicOS markdown knowledge base queries and dynamic compositor shortcuts (`get_system_knowledge`, `get_sicos_shortcuts`).
 * **`src/tools/hyprland.py`**: Versioned Hyprland dispatch, recipe management, and auto-discovery (`manage_desktop`, `load_hyprland_recipes`, `discover_and_learn_action`).
 
@@ -747,7 +747,8 @@ The codebase follows a modular design separating configuration and properties, e
 5. `write_file(path, content)`: Creates or updates local files with specified content and creates directories if necessary.
 6. `replace_in_file(path, target, replacement)`: Finds and replaces text within an existing file.
 7. `search_files(query, path, extension, max_results)`: Fast, read-only filesystem search using `fd` (with an `os.scandir` fallback), matching query tokens in any order (case- and accent-insensitive).
-8. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
+8. `inspect_document(path, pages, max_chars)`: Extracts readable text, page numbers, and interactive form fields from PDF (`pypdf`), Markdown, and plain text documents, with optional 1-indexed page ranges.
+9. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
 8. `execute_command(command)`: Runs local bash pipelines (with detached background execution for GUI apps).
 9. `get_system_knowledge(topic)`: Consults SicOS modular system knowledge or live Hyprland shortcuts. Topics include `'index'`, `'hardware'` (audio volume with `wpctl`, brightness with `brightnessctl`, display scaling), `'apps'` (installed desktop tools & TUIs), `'hyprland'` (window management & layouts), or `'shortcuts'` (live compositor keybindings via `hyprctl binds`).
 10. **Dynamic MCP Tools**: Any additional tools exposed by configured MCP servers (e.g. `current_time`, `convert_time`, `searxng_web_search`, etc.).
