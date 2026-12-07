@@ -579,7 +579,8 @@ Tool categories routed by the decision engine:
 * `conversational`: Pure chit-chat, explanations, or code guidance. No tools injected (saves context and avoids hallucinations).
 * `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `get_system_knowledge`).
 * `vision`: Screen visual inspection, screenshot capture, and webcam surveillance mode (`take_screenshot`, `start_surveillance`, `stop_surveillance`, `get_surveillance_status`).
-* `filesystem`: File manipulation and fast search/inspection (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `execute_command`).
+* `filesystem`: File manipulation, fast search, document inspection, and opening files (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `open_application`).
+* `terminal`: Shell command execution and OS status queries (`execute_command`).
 * `weather`: Open-Meteo weather lookups (`get_weather`).
 * `cinema`: Cinema showtimes and movie listings from Tu Cine (`get_cinema_showtimes`).
 * `web_search`: Internet search via SearXNG MCP or DuckDuckGo (`web_search`).
