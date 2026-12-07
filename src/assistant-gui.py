@@ -94,7 +94,12 @@ from routing import DecisionRouter
 from commands import create_default_registry, CommandContext
 from mcp_client import MCPManager, MCP_AVAILABLE
 from llm import ModelCatalog, AIGeneratorThread
-from voice import TTSWorkerThread, stop_all_media_playback
+from voice import (
+    TTSWorkerThread,
+    stop_all_media_playback,
+    transcribe_audio_file,
+    validate_wav_audio,
+)
 from properties import PropertiesManager
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -965,109 +970,25 @@ class Backend(QObject):
     def transcribe_audio(self):
         self.statusChanged.emit("󰑮 Transcribing...", "#e5b454")
         wav_file = os.path.join(props.temp_dir, "voice_reply.wav")
-        transcript = ""
 
-        # Validate that the recorded audio contains actual sound and is long enough
-        if not os.path.exists(wav_file):
+        is_valid, _, _ = validate_wav_audio(wav_file, logger=logger)
+        if not is_valid:
             self._handle_no_speech()
             return
 
-        try:
-            import wave, struct, math
-            with wave.open(wav_file, "rb") as wf:
-                n_frames = wf.getnframes()
-                rate = wf.getframerate()
-                duration = n_frames / float(rate) if rate > 0 else 0
-                raw_data = wf.readframes(n_frames)
-                
-            # If the recording is shorter than 0.4s or empty, treat as no speech
-            if duration < 0.4 or len(raw_data) < 4:
-                logger.info(f"[ASR] Audio too short ({duration:.2f}s), skipping ASR.")
-                self._handle_no_speech()
-                return
+        def on_partial(partial_text):
+            preview = partial_text.strip()
+            if len(preview) > 48:
+                preview = "…" + preview[-47:]
+            if preview:
+                self.statusChanged.emit(f"󰑮 {preview}", "#e5b454")
 
-            shorts = struct.unpack("<" + "h" * (len(raw_data) // 2), raw_data)
-            rms = math.sqrt(sum(s * s for s in shorts) / len(shorts))
-            logger.info(f"[ASR] Recorded audio: {duration:.2f}s, RMS volume: {rms:.1f}")
-
-            # If the audio is essentially pure silence/background noise (RMS < 120), skip
-            if rms < 120.0:
-                logger.info(f"[ASR] Audio energy too low ({rms:.1f} < 120), ignoring silence.")
-                self._handle_no_speech()
-                return
-        except Exception as e:
-            logger.warning(f"[ASR] Error checking audio energy: {e}")
-
-        # Check ASR configuration (e.g. FastFlowLM / OpenAI-compatible endpoint)
-        voice_conf = props.voice_config
-        asr_conf = voice_conf.get("asr", {})
-        asr_enabled = asr_conf.get("enabled", True) if isinstance(asr_conf, dict) else False
-        asr_endpoint = asr_conf.get("endpoint") if isinstance(asr_conf, dict) else None
-
-        if asr_enabled and asr_endpoint and os.path.exists(wav_file):
-            try:
-                import uuid
-                boundary = uuid.uuid4().hex
-                model_name = asr_conf.get("model", "whisper")
-                timeout_val = float(asr_conf.get("timeout", 10.0))
-                lang = asr_conf.get("language")
-
-                with open(wav_file, "rb") as f:
-                    wav_bytes = f.read()
-
-                parts = []
-                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model_name}\r\n".encode("utf-8"))
-                if lang:
-                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n{lang}\r\n".encode("utf-8"))
-                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".encode("utf-8"))
-                parts.append(wav_bytes)
-                parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
-                body = b"".join(parts)
-
-                headers = {
-                    "Content-Type": f"multipart/form-data; boundary={boundary}"
-                }
-                api_key = asr_conf.get("api_key")
-                if api_key:
-                    headers["Authorization"] = f"Bearer {api_key}"
-
-                req = urllib.request.Request(asr_endpoint, data=body, headers=headers)
-                logger.info(f"[ASR] Sending audio ({len(wav_bytes)} bytes) to ASR endpoint: {asr_endpoint}")
-                with urllib.request.urlopen(req, timeout=timeout_val) as resp:
-                    resp_json = json.loads(resp.read().decode("utf-8"))
-                    transcript = resp_json.get("text", "").strip()
-                    logger.info(f"[ASR] Remote transcription successful: '{transcript}'")
-            except Exception as e:
-                logger.warning(f"[ASR] Remote transcription failed, falling back to local whisper-cli: {e}")
-                transcript = ""
-
-        # Fallback to local whisper-cli if remote ASR was not used or failed
-        if not transcript and os.path.exists(wav_file):
-            whisper_model = os.path.expanduser(
-                voice_conf.get("whisper_model")
-                or "~/.local/share/assistant/models/ggml-small.bin"
-            )
-            if os.path.exists(whisper_model):
-                logger.info(f"[ASR] Running local whisper-cli with model: {whisper_model}")
-                res = subprocess.run(
-                    [
-                        "whisper-cli",
-                        "-m",
-                        whisper_model,
-                        "-f",
-                        wav_file,
-                        "-nt",
-                        "-l",
-                        "auto",
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
-                transcript = re.sub(r"\[.*?\]", "", res.stdout).strip()
-            else:
-                logger.warning(f"[ASR] Local whisper model not found: {whisper_model}")
-
-        transcript = re.sub(r"\[.*?\]", "", transcript).strip()
+        transcript = transcribe_audio_file(
+            wav_file,
+            props.voice_config,
+            on_partial=on_partial,
+            logger=logger,
+        )
 
         if transcript:
             clean_no_spaces = re.sub(r"[^\w]", "", transcript.lower())
