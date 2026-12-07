@@ -2,8 +2,10 @@
 
 import getpass
 import os
+import re
 import shutil
 import subprocess
+import unicodedata
 
 TOOL_DEFINITIONS = [
     {
@@ -87,6 +89,35 @@ TOOL_DEFINITIONS = [
                     },
                 },
                 "required": ["app"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_files",
+            "description": "Fast, safe search for files in the local filesystem by name or keywords (case- and accent-insensitive, matches tokens in any order). Prefer this over execute_command/find when locating files or documents.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Keywords or partial filename to match in any order (e.g. 'dni olivia', 'cartera.ods', 'factura 2026').",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Optional root directory to search in (default: '~').",
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": "Optional file extension filter without dot (e.g. 'pdf', 'jpg', 'ods').",
+                    },
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Maximum number of matching file paths to return (default: 25).",
+                    },
+                },
+                "required": ["query"],
             },
         },
     },
@@ -470,3 +501,144 @@ def execute_command(command):
         return f"Error: Command timed out after 10 seconds. If launching a GUI app, please specify running it in the background."
     except Exception as e:
         return f"Error: {e}"
+
+
+_SEARCH_EXCLUDED_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    ".cache",
+    ".npm",
+    ".cargo",
+    ".rustup",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".tox",
+    "Trash",
+    ".mozilla",
+    "Steam",
+})
+
+
+def _normalize_text(text: str) -> str:
+    """Lowercase and strip diacritics for accent-insensitive matching."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _walk_scandir(root_path: str, ext: str = "", include_hidden: bool = False):
+    """Iterative os.scandir walker that prunes heavy/hidden directories early."""
+    stack = [root_path]
+    ext_suffix = f".{ext}" if ext else ""
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if not include_hidden and name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if name not in _SEARCH_EXCLUDED_DIRS:
+                                stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            if not ext_suffix or name.lower().endswith(ext_suffix):
+                                yield entry.path
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def _collect_files(root_path: str, ext: str = ""):
+    """Collect candidate files using fd when available, falling back to os.scandir."""
+    fd_bin = shutil.which("fd")
+    if fd_bin:
+        cmd = [fd_bin, "--type", "f", "--color", "never"]
+        for excluded in sorted(_SEARCH_EXCLUDED_DIRS):
+            cmd.extend(["-E", excluded])
+        if ext:
+            cmd.extend(["-e", ext])
+        cmd.extend([".", root_path])
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            if res.returncode in (0, 1):
+                return [line for line in res.stdout.splitlines() if line]
+        except (subprocess.SubprocessError, OSError):
+            pass
+
+    include_hidden = os.path.basename(root_path).startswith(".")
+    return list(_walk_scandir(root_path, ext=ext, include_hidden=include_hidden))
+
+
+def search_files(query: str = "", path: str = "~", extension: str = "", max_results: int = 25) -> str:
+    """Fast filesystem search matching all query tokens in any order."""
+    raw_path = (path or "~").strip()
+    resolved = resolve_fuzzy_target_path(raw_path) or os.path.expanduser(raw_path)
+    root_path = os.path.abspath(os.path.expanduser(resolved))
+
+    if not os.path.isdir(root_path):
+        return f"Error: Directory not found: {root_path}"
+
+    ext = (extension or "").strip().lstrip(".").lower()
+    tokens = [t for t in re.split(r"[\s/\\]+", _normalize_text(query or "")) if t]
+    if not tokens and not ext:
+        return "Error: Please provide a search query or file extension."
+
+    try:
+        limit = max(1, min(int(max_results or 25), 100))
+    except (TypeError, ValueError):
+        limit = 25
+
+    candidates = _collect_files(root_path, ext=ext)
+    scored = []
+    joined_query = " ".join(tokens)
+
+    for file_path in candidates:
+        norm_path = _normalize_text(file_path)
+        if tokens and not all(tok in norm_path for tok in tokens):
+            continue
+        basename = _normalize_text(os.path.basename(file_path))
+        stem = os.path.splitext(basename)[0]
+        exact_stem = 1 if (tokens and stem == joined_query) else 0
+        name_hits = sum(1 for tok in tokens if tok in basename)
+        scored.append((exact_stem, name_hits, -len(file_path), file_path))
+
+    if not scored:
+        desc = f"'{query}'" if query else f"*.{ext}"
+        return f"No files found matching {desc} in {raw_path}."
+
+    # Rank preliminary top slice, then stat only those few to tie-break by mtime
+    scored.sort(reverse=True)
+    top_slice = scored[: max(limit * 3, 60)]
+
+    def _mtime(p: str) -> float:
+        try:
+            return os.stat(p).st_mtime
+        except OSError:
+            return 0.0
+
+    ranked = sorted(
+        top_slice,
+        key=lambda item: (item[0], item[1], _mtime(item[3]), item[2]),
+        reverse=True,
+    )[:limit]
+
+    home = os.path.expanduser("~")
+    formatted = []
+    for _, _, _, fp in ranked:
+        display = f"~{fp[len(home):]}" if fp.startswith(home + os.sep) else fp
+        formatted.append(f"- {display}")
+
+    total = len(scored)
+    header = (
+        f"Found {total} matching file(s) (showing top {len(formatted)}):"
+        if total > len(formatted)
+        else f"Found {total} matching file(s):"
+    )
+    return header + "\n" + "\n".join(formatted)

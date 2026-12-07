@@ -13,6 +13,7 @@ from tools.os import (
     open_application,
     read_file,
     replace_in_file,
+    search_files,
     write_file,
 )
 from tools.time import get_current_time
@@ -86,6 +87,16 @@ def dispatch_tool(
         return results, results.startswith("Success")
     if tool_name == "get_system_knowledge":
         return get_system_knowledge(args.get("topic", "index")), False
+    if tool_name == "search_files":
+        return (
+            search_files(
+                query=args.get("query", ""),
+                path=args.get("path", "~"),
+                extension=args.get("extension", ""),
+                max_results=args.get("max_results", 25),
+            ),
+            False,
+        )
     if tool_name == "execute_command":
         cmd = args.get("command", "")
         results = execute_command_safe(cmd)
