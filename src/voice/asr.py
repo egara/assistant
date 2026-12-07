@@ -131,7 +131,7 @@ def _consume_sse_stream(
         elif "text" in payload and not accumulated:
             final_done_text = payload.get("text", "")
 
-    return (accumulated or final_done_text).strip()
+    return (final_done_text or accumulated).strip()
 
 
 def _transcribe_remote(
