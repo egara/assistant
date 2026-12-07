@@ -1,4 +1,4 @@
-"""Automatic Speech Recognition (ASR) client with streaming SSE and Whisper fallback."""
+"""Automatic Speech Recognition (ASR) client with multi-profile discovery, SSE streaming, and Whisper fallback."""
 
 import json
 import logging
@@ -8,10 +8,11 @@ import re
 import struct
 import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import wave
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
 DEFAULT_LOGGER = logging.getLogger("Assistant")
@@ -51,6 +52,90 @@ def validate_wav_audio(
     except (wave.Error, EOFError, OSError, struct.error, ZeroDivisionError) as e:
         log.warning(f"[ASR] Error checking audio energy: {e}")
         return True, 0.0, 0.0
+
+
+def resolve_asr_profiles(asr_conf: Any) -> List[Dict[str, Any]]:
+    """Normalize single-object, dict-of-profiles, or list-of-profiles ASR config sorted by priority."""
+    profiles: List[Dict[str, Any]] = []
+
+    if isinstance(asr_conf, dict):
+        if "endpoint" in asr_conf:
+            if asr_conf.get("enabled", True) and asr_conf.get("endpoint"):
+                entry = dict(asr_conf)
+                entry.setdefault("name", str(entry.get("model", "default")))
+                entry.setdefault("priority", 100)
+                profiles.append(entry)
+        else:
+            for name, cfg in asr_conf.items():
+                if not isinstance(cfg, dict):
+                    continue
+                if not cfg.get("enabled", True) or not cfg.get("endpoint"):
+                    continue
+                entry = dict(cfg)
+                entry.setdefault("name", str(name))
+                entry.setdefault("priority", 100)
+                profiles.append(entry)
+    elif isinstance(asr_conf, list):
+        for idx, cfg in enumerate(asr_conf):
+            if not isinstance(cfg, dict):
+                continue
+            if not cfg.get("enabled", True) or not cfg.get("endpoint"):
+                continue
+            entry = dict(cfg)
+            entry.setdefault("name", str(entry.get("model", f"asr_{idx}")))
+            entry.setdefault("priority", 100)
+            profiles.append(entry)
+
+    profiles.sort(key=lambda p: (int(p.get("priority", 100)), p.get("name", "")))
+    return profiles
+
+
+def _derive_models_url(endpoint: str) -> Optional[str]:
+    """Derive the OpenAI-compatible /v1/models URL from a transcription endpoint."""
+    parsed = urllib.parse.urlparse(endpoint)
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    if "/v1/" in parsed.path:
+        base_path = parsed.path.split("/v1/", 1)[0] + "/v1/models"
+    else:
+        base_path = "/v1/models"
+    return urllib.parse.urlunparse((parsed.scheme, parsed.netloc, base_path, "", "", ""))
+
+
+def _probe_available_models(
+    models_url: str,
+    api_key: Optional[str] = None,
+    timeout: float = 1.5,
+) -> Tuple[bool, Optional[List[str]]]:
+    """Query /v1/models. Returns (reachable, model_ids_or_None_if_unstructured)."""
+    headers: Dict[str, str] = {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = urllib.request.Request(models_url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            data = payload.get("data")
+            if isinstance(data, list):
+                ids = [str(item.get("id", "")) for item in data if isinstance(item, dict) and item.get("id")]
+                return True, ids
+            return True, None
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        return False, None
+
+
+def _model_matches_available(target_model: str, available_ids: List[str]) -> bool:
+    """Check if target_model is loaded (exact match or family prefix like 'whisper' -> 'whisper-v3:turbo')."""
+    target_lower = target_model.lower()
+    for mid in available_ids:
+        mid_lower = mid.lower()
+        if mid_lower == target_lower:
+            return True
+        if target_lower == "whisper" and mid_lower.startswith("whisper"):
+            return True
+        if target_lower == "r2t2" and mid_lower.startswith("r2t2"):
+            return True
+    return False
 
 
 def _build_multipart_body(
@@ -178,8 +263,8 @@ def _transcribe_remote(
 
     req = urllib.request.Request(asr_endpoint, data=body, headers=headers)
     log.info(
-        f"[ASR] Sending audio ({len(wav_bytes)} bytes, model={model_name}, stream={stream}) "
-        f"to ASR endpoint: {asr_endpoint}"
+        f"[ASR] Sending audio ({len(wav_bytes)} bytes, profile={asr_conf.get('name', model_name)}, "
+        f"model={model_name}, stream={stream}) to ASR endpoint: {asr_endpoint}"
     )
 
     with urllib.request.urlopen(req, timeout=timeout_val) as resp:
@@ -243,32 +328,57 @@ def transcribe_audio_file(
     on_partial: Optional[Callable[[str], None]] = None,
     logger: Optional[logging.Logger] = None,
 ) -> str:
-    """Transcribe a WAV file using configured remote ASR (streaming or batch) with whisper-cli fallback."""
+    """Transcribe a WAV file using priority-ordered available ASR profiles with whisper-cli fallback."""
     log = logger or DEFAULT_LOGGER
-    asr_conf = voice_conf.get("asr", {})
-    asr_enabled = asr_conf.get("enabled", True) if isinstance(asr_conf, dict) else False
-    asr_endpoint = asr_conf.get("endpoint") if isinstance(asr_conf, dict) else None
+    profiles = resolve_asr_profiles(voice_conf.get("asr", {}))
+    probe_cache: Dict[str, Tuple[bool, Optional[List[str]]]] = {}
 
     transcript = ""
-    if asr_enabled and asr_endpoint and os.path.exists(wav_file):
-        try:
-            transcript = _transcribe_remote(
-                wav_file,
-                asr_conf,
-                on_partial=on_partial,
-                logger=log,
-            )
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            OSError,
-            json.JSONDecodeError,
-            ValueError,
-        ) as e:
-            log.warning(
-                f"[ASR] Remote transcription failed, falling back to local whisper-cli: {e}"
-            )
-            transcript = ""
+    if profiles and os.path.exists(wav_file):
+        for profile in profiles:
+            endpoint = str(profile["endpoint"])
+            model_name = str(profile.get("model", "whisper"))
+            profile_name = str(profile.get("name", model_name))
+
+            if len(profiles) > 1:
+                models_url = _derive_models_url(endpoint)
+                if models_url:
+                    if models_url not in probe_cache:
+                        probe_cache[models_url] = _probe_available_models(
+                            models_url,
+                            api_key=profile.get("api_key"),
+                        )
+                    reachable, available_ids = probe_cache[models_url]
+                    if not reachable:
+                        log.info(f"[ASR] Skipping profile '{profile_name}': endpoint unreachable ({models_url}).")
+                        continue
+                    if available_ids is not None and not _model_matches_available(model_name, available_ids):
+                        log.info(
+                            f"[ASR] Skipping profile '{profile_name}': model '{model_name}' not loaded "
+                            f"(available: {available_ids})."
+                        )
+                        continue
+
+            try:
+                transcript = _transcribe_remote(
+                    wav_file,
+                    profile,
+                    on_partial=on_partial,
+                    logger=log,
+                )
+                if transcript:
+                    break
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                OSError,
+                json.JSONDecodeError,
+                ValueError,
+            ) as e:
+                log.warning(
+                    f"[ASR] Profile '{profile_name}' failed: {e}"
+                )
+                transcript = ""
 
     if not transcript and os.path.exists(wav_file):
         try:
