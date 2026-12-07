@@ -453,6 +453,10 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
         "endpoint": "http://127.0.0.1:52625/v1/audio/transcriptions",
         "model": "whisper",
         "language": "es",
+        "stream": false,
+        "chunk_size_ms": 320,
+        "unfixed_token_num": 1,
+        "prompt": "Hyprland, SicOS, NixOS, FastFlowLM",
         "timeout": 10.0
     },
     "tts_local_models": {
@@ -466,11 +470,16 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
 }
 ```
 
-* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via an OpenAI-compatible transcription endpoint (such as FastFlowLM running with `--asr 1`):
+* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via an OpenAI-compatible transcription endpoint (such as FastFlowLM running `--asr whisper-v3:turbo` or streaming `--asr r2t2:1.7b`):
     * **`enabled`** *(Boolean)*: Enables remote ASR (defaults to `true` when the block is present).
     * **`endpoint`** *(String)*: OpenAI-compatible audio transcriptions endpoint (e.g. `http://127.0.0.1:52625/v1/audio/transcriptions`).
-    * **`model`** *(String)*: Model identifier passed to the endpoint (defaults to `"whisper"`).
-    * **`language`** *(String, Optional)*: ISO language code hint (e.g. `"es"` or `"en"`).
+    * **`model`** *(String)*: Model identifier passed to the endpoint (e.g. `"whisper"` or `"r2t2:1.7b"`, defaults to `"whisper"`).
+    * **`language`** *(String, Optional)*: ISO language code or language name hint (e.g. `"es"` or `"en"`). Strongly recommended for short voice clips with R2T2.
+    * **`stream`** *(Boolean, Optional)*: Enables Server-Sent Events (`transcript.text.delta`) streaming in the GUI for streaming ASR models such as R2T2 (defaults to `false`).
+    * **`chunk_size_ms`** *(Integer, Optional)*: Audio chunk size in milliseconds (`80`–`2000`, e.g. `320` or `480` for interactive low-latency R2T2).
+    * **`unfixed_token_num`** *(Integer, Optional)*: Number of trailing tokens held back before emitting to prevent text rewrites in R2T2 (defaults to `1` on the server).
+    * **`prompt`** *(String, Optional)*: Context / hot-words hint (proper nouns, acronyms, technical terms) to improve recognition accuracy.
+    * **`response_format`** *(String, Optional)*: Output format when `stream` is `false` (e.g. `"json"` or `"text"`).
     * **`timeout`** *(Float, Optional)*: Request timeout in seconds before falling back (defaults to `10.0`).
     * **`api_key`** *(String, Optional)*: Optional Bearer token for remote ASR providers.
     * **Automatic Fallback**: If the remote ASR endpoint is unreachable or errors out, Assistant seamlessly falls back to the local CPU `whisper-cli`.

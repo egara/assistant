@@ -76,8 +76,9 @@ assistant/
     │   ├── __init__.py        # Exports ModelCatalog & AIGeneratorThread
     │   ├── catalog.py         # Model presets, endpoint discovery & selector structure
     │   └── generator.py       # Multi-round agentic loop worker & reasoning extraction
-    ├── voice/                 # Voice synthesis and audio playback package
-    │   ├── __init__.py        # Exports TTSWorkerThread & stop_all_media_playback
+    ├── voice/                 # Voice synthesis, ASR and audio playback package
+    │   ├── __init__.py        # Exports TTSWorkerThread, stop_all_media_playback & ASR helpers
+    │   ├── asr.py             # Streaming SSE (R2T2) & batch (Whisper) ASR client with fallback
     │   └── tts.py             # Piper/Edge-TTS synthesis, language detection & playback
     └── commands/              # Interactive slash command registry package
         ├── __init__.py        # Factory create_default_registry()
