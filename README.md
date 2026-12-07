@@ -5,7 +5,7 @@
 
 Assistant is a native, agentic AI desktop assistant built specifically for Linux environments. Instead of living inside a restricted web browser sandbox, Assistant runs as a lightweight native PyQt6 GUI that bridges your offline (or online) LLM directly to your window manager, clipboard, active application context, and file system.
 
-It can see your screen, read your copied text or binary clipboard assets, organize your Obsidian vaults, run local bash commands with interactive UI safety prompts, and hold spoken conversations with automatic multilingual speech-to-text and optional text-to-speech.
+It can see your screen, read your copied text or binary clipboard assets, run local bash commands with interactive UI safety prompts, and hold spoken conversations with automatic multilingual speech-to-text and optional text-to-speech.
 
 ---
 
@@ -152,10 +152,6 @@ Create directory `mkdir -p ~/.config/assistant` and save the following structure
       "priority": 10,
       "description": "Internet search via local SearXNG instance."
     }
-  },
-  "obsidian": {
-    "api_key": "YOUR_OBSIDIAN_REST_API_KEY",
-    "url": "https://127.0.0.1:27124"
   }
 }
 ```
@@ -432,22 +428,6 @@ This block configures Assistant's multi-model intelligence engine. It supports m
 
 ---
 
-### 2. The `"obsidian"` Block
-
-Enables agentic integration with your local personal knowledge graph.
-
-```json
-"obsidian": {
-    "api_key": "PASTE_YOUR_API_KEY_HERE",
-    "url": "https://127.0.0.1:27124"
-}
-```
-
-* **`api_key`** *(String)*: The authentication token generated inside your Obsidian application under *Settings -> Local REST API -> Auth Tokens*.
-* **`url`** *(String)*: The HTTPS server link exposed locally by the Obsidian API plugin.
-
----
-
 ### 3. The `"voice"` Block
 
 Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
@@ -600,7 +580,6 @@ Tool categories routed by the decision engine:
 * `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `get_system_knowledge`).
 * `vision`: Screen visual inspection, screenshot capture, and webcam surveillance mode (`take_screenshot`, `start_surveillance`, `stop_surveillance`, `get_surveillance_status`).
 * `filesystem`: File manipulation (`read_file`, `write_file`, `replace_in_file`, `execute_command`).
-* `notes`: Local Obsidian vault actions (`obsidian_search`, `obsidian_read`, `obsidian_write`).
 * `weather`: Open-Meteo weather lookups (`get_weather`).
 * `cinema`: Cinema showtimes and movie listings from Tu Cine (`get_cinema_showtimes`).
 * `web_search`: Internet search via SearXNG MCP or DuckDuckGo (`web_search`).
@@ -748,7 +727,6 @@ The codebase follows a modular design separating configuration and properties, e
 * **`src/tools/time.py`**: Local time/date resolution with IANA timezone support (`get_current_time`).
 * **`src/tools/weather.py`**: Weather forecast resolution with Open-Meteo & wttr.in fallback (`get_weather`).
 * **`src/tools/cinema.py`**: Free and native cinema showtimes and movie schedule extractor based on Tu Cine / `tucine.app` (`get_cinema_showtimes`).
-* **`src/tools/obsidian.py`**: Obsidian Local REST API connector (`search_obsidian`, `read_obsidian`, `write_obsidian`).
 * **`src/tools/web.py`**: Web search with SearXNG MCP priority and DuckDuckGo fallback (`perform_web_search`).
 * **`src/tools/os.py`**: OS, desktop app discovery (`uwsm app` / `kitty`), and filesystem operations (`read_file`, `write_file`, `replace_in_file`, `open_application`, `execute_command`).
 * **`src/tools/knowledge.py`**: SicOS markdown knowledge base queries and dynamic compositor shortcuts (`get_system_knowledge`, `get_sicos_shortcuts`).
@@ -768,11 +746,10 @@ The codebase follows a modular design separating configuration and properties, e
 4. `read_file(path)`: Directly reads the contents of any file on the local filesystem.
 5. `write_file(path, content)`: Creates or updates local files with specified content and creates directories if necessary.
 6. `replace_in_file(path, target, replacement)`: Finds and replaces text within an existing file.
-7. `obsidian_search` / `obsidian_read` / `obsidian_write`: Manages notes using the encrypted Obsidian Local REST API.
-8. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
-9. `execute_command(command)`: Runs local bash pipelines (with detached background execution for GUI apps).
-10. `get_system_knowledge(topic)`: Consults SicOS modular system knowledge or live Hyprland shortcuts. Topics include `'index'`, `'hardware'` (audio volume with `wpctl`, brightness with `brightnessctl`, display scaling), `'apps'` (installed desktop tools & TUIs), `'hyprland'` (window management & layouts), or `'shortcuts'` (live compositor keybindings via `hyprctl binds`).
-11. **Dynamic MCP Tools**: Any additional tools exposed by configured MCP servers (e.g. `current_time`, `convert_time`, `searxng_web_search`, etc.).
+7. `web_search(query)`: Searches the web prioritizing local SearXNG (via MCP) with automatic DuckDuckGo fallback.
+8. `execute_command(command)`: Runs local bash pipelines (with detached background execution for GUI apps).
+9. `get_system_knowledge(topic)`: Consults SicOS modular system knowledge or live Hyprland shortcuts. Topics include `'index'`, `'hardware'` (audio volume with `wpctl`, brightness with `brightnessctl`, display scaling), `'apps'` (installed desktop tools & TUIs), `'hyprland'` (window management & layouts), or `'shortcuts'` (live compositor keybindings via `hyprctl binds`).
+10. **Dynamic MCP Tools**: Any additional tools exposed by configured MCP servers (e.g. `current_time`, `convert_time`, `searxng_web_search`, etc.).
 
 ### Execution Safety Guardrails & Threading Isolation
 Assistant classifies all system bash commands before executing them:

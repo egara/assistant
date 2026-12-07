@@ -2,13 +2,6 @@
 
 from .time import get_current_time, TOOL_DEFINITIONS as TIME_TOOLS
 from .weather import get_weather, TOOL_DEFINITIONS as WEATHER_TOOLS
-from .obsidian import (
-    search_obsidian,
-    read_obsidian,
-    write_obsidian,
-    configure_obsidian,
-    TOOL_DEFINITIONS as OBSIDIAN_TOOLS,
-)
 from .web import (
     deep_web_search,
     perform_web_search,
@@ -69,12 +62,6 @@ __all__ = [
     "get_surveillance_status",
     "surveillance_manager",
     "SURVEILLANCE_TOOLS",
-    # Obsidian
-    "search_obsidian",
-    "read_obsidian",
-    "write_obsidian",
-    "configure_obsidian",
-    "OBSIDIAN_TOOLS",
     # Web
     "deep_web_search",
     "perform_web_search",

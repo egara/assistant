@@ -8,7 +8,6 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from tools.hyprland import manage_desktop
 from tools.knowledge import get_system_knowledge
-from tools.obsidian import read_obsidian, search_obsidian, write_obsidian
 from tools.os import (
     execute_command as os_execute_command,
     open_application,
@@ -78,12 +77,6 @@ def dispatch_tool(
             ),
             True,
         )
-    if tool_name == "obsidian_search":
-        return search_obsidian(args.get("query", "")), False
-    if tool_name == "obsidian_read":
-        return read_obsidian(args.get("filename", "")), False
-    if tool_name == "obsidian_write":
-        return write_obsidian(args.get("filename", ""), args.get("content", "")), True
     if tool_name == "manage_desktop":
         results = manage_desktop(
             args.get("action", ""),

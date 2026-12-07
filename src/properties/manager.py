@@ -261,10 +261,6 @@ class PropertiesManager:
         return self.get("voice", {})
 
     @property
-    def obsidian_config(self) -> Dict[str, Any]:
-        return self.get("obsidian", {})
-
-    @property
     def mcp_servers_config(self) -> Dict[str, Any]:
         return self.get("mcp_servers", {})
 
@@ -285,21 +281,6 @@ class PropertiesManager:
     @property
     def history_duration_minutes(self) -> int:
         return int(self.get("llm.history_duration_minutes", 15))
-
-    @property
-    def obsidian_api_key(self) -> str:
-        return str(self.get("obsidian.api_key", ""))
-
-    @property
-    def obsidian_url(self) -> str:
-        return str(self.get("obsidian.url", "https://127.0.0.1:27124"))
-
-    @property
-    def obsidian_headers(self) -> Dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.obsidian_api_key}",
-            "Accept": "application/json",
-        }
 
     # -------------------------------------------------------------------------
     # Runtime State Setters & Getters

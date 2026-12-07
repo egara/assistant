@@ -413,7 +413,6 @@ def execute_command(command):
             "steam",
             "discord",
             "telegram-desktop",
-            "obsidian",
         ]
 
         # 1. Check if it's a TUI app that needs to be launched inside Kitty

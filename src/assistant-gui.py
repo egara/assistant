@@ -53,11 +53,6 @@ from tools import (
     TIME_TOOLS,
     get_weather,
     WEATHER_TOOLS,
-    search_obsidian,
-    read_obsidian,
-    write_obsidian,
-    configure_obsidian,
-    OBSIDIAN_TOOLS,
     deep_web_search,
     perform_web_search,
     WEB_TOOLS,
@@ -124,9 +119,6 @@ if not os.path.exists(props.config_file):
 configure_knowledge(user_dir=props.knowledge_dir, system_dir=props.system_knowledge_dir)
 configure_hyprland(system_knowledge_file=props.system_knowledge_file, user_knowledge_file=props.user_knowledge_file)
 
-# Configure Obsidian tool
-configure_obsidian(api_key=props.obsidian_api_key, url=props.obsidian_url)
-
 # ==========================================
 # 🤖 MULTI-MODEL LLM MANAGER & CONFIGURATION
 # ==========================================
@@ -152,7 +144,6 @@ tools = (
     + SCREENSHOT_TOOLS
     + SURVEILLANCE_TOOLS
     + WEB_TOOLS
-    + OBSIDIAN_TOOLS
     + OS_TOOLS
     + KNOWLEDGE_TOOLS
     + [build_manage_desktop_tool(HYPRLAND_RECIPES)]
