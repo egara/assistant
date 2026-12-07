@@ -470,8 +470,10 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
 }
 ```
 
-* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via an OpenAI-compatible transcription endpoint (such as FastFlowLM running `--asr whisper-v3:turbo` or streaming `--asr r2t2:1.7b`):
-    * **`enabled`** *(Boolean)*: Enables remote ASR (defaults to `true` when the block is present).
+* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via one or more OpenAI-compatible transcription endpoints (such as FastFlowLM running `--asr whisper-v3:turbo` or streaming `--asr r2t2:1.7b`). Supports either a single profile object or a dictionary/list of named profiles with `priority` (similar to `mcp_servers`):
+    * **Multi-Profile Auto-Discovery**: When multiple ASR profiles are defined, Assistant probes `/v1/models` on each reachable provider and automatically selects the highest-priority profile (lowest `priority` number, defaults to `100`) whose `model` is currently loaded, cascading on failure.
+    * **`enabled`** *(Boolean)*: Enables the ASR profile (defaults to `true`).
+    * **`priority`** *(Integer, Optional)*: Selection priority when multiple profiles are configured (lower number = higher priority, defaults to `100`).
     * **`endpoint`** *(String)*: OpenAI-compatible audio transcriptions endpoint (e.g. `http://127.0.0.1:52625/v1/audio/transcriptions`).
     * **`model`** *(String)*: Model identifier passed to the endpoint (e.g. `"whisper"` or `"r2t2:1.7b"`, defaults to `"whisper"`).
     * **`language`** *(String, Optional)*: ISO language code or language name hint (e.g. `"es"` or `"en"`). Strongly recommended for short voice clips with R2T2.
