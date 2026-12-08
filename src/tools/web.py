@@ -4,6 +4,8 @@ import requests
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 
+MAX_WEB_SEARCH_CHARS = 6000
+
 TOOL_DEFINITIONS = [
     {
         "type": "function",
@@ -60,6 +62,8 @@ def perform_web_search(query, mcp_manager=None):
             try:
                 mcp_res = mcp_manager.call_tool(tool_name, {"query": query})
                 if mcp_res and not mcp_res.startswith("Error:"):
+                    if len(mcp_res) > MAX_WEB_SEARCH_CHARS:
+                        return mcp_res[:MAX_WEB_SEARCH_CHARS] + "\n... [search output truncated]"
                     return mcp_res
                 print(f"[Search] MCP search tool '{tool_name}' failed/empty, trying next: {mcp_res}")
             except Exception as e:
