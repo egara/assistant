@@ -385,6 +385,16 @@ class AIGeneratorThread(QThread):
                     logger.info(
                         f"[LLM] Round {round_num + 1}: tool round cap reached -> forcing text-only answer"
                     )
+                    request_kwargs["messages"] = temp_messages + [
+                        {
+                            "role": "user",
+                            "content": (
+                                "[SYSTEM NOTICE: Tool call limit reached for this turn. "
+                                "Do NOT call any more tools or output <function>/<tool_call> tags. "
+                                "Write the final answer for the user now using only the information already gathered.]"
+                            ),
+                        }
+                    ]
 
                 try:
                     response = active_client.chat.completions.create(**request_kwargs)
