@@ -394,11 +394,17 @@ class AIGeneratorThread(QThread):
                     err_text = str(bre).lower()
                     has_reasoning_arg = "reasoning_effort" in request_kwargs or bool(reasoning_extra_keys)
                     if ("thinking" in err_text or "reasoning" in err_text) and has_reasoning_arg:
-                        logger.warning(
-                            f"[LLM] Endpoint rejected reasoning parameters for '{active_model}': {bre}. "
-                            f"Retrying without reasoning parameters..."
-                        )
-                        self.model_config["supports_thinking"] = False
+                        if request_kwargs.get("reasoning_effort") == "none" and not reasoning_extra_keys:
+                            logger.warning(
+                                f"[LLM] Endpoint rejected reasoning_effort='none' for '{active_model}': {bre}. "
+                                f"Retrying without reasoning_effort..."
+                            )
+                        else:
+                            logger.warning(
+                                f"[LLM] Endpoint rejected reasoning parameters for '{active_model}': {bre}. "
+                                f"Retrying without reasoning parameters..."
+                            )
+                            self.model_config["supports_thinking"] = False
                         request_kwargs.pop("reasoning_effort", None)
                         if reasoning_extra_keys and isinstance(request_kwargs.get("extra_body"), dict):
                             for k in reasoning_extra_keys:

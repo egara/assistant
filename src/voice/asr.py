@@ -117,7 +117,13 @@ def _probe_available_models(
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
             data = payload.get("data")
             if isinstance(data, list):
-                ids = [str(item.get("id", "")) for item in data if isinstance(item, dict) and item.get("id")]
+                ids = [
+                    str(item.get("id", ""))
+                    for item in data
+                    if isinstance(item, dict)
+                    and item.get("id")
+                    and item.get("installed") is not False
+                ]
                 return True, ids
             return True, None
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):

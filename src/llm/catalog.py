@@ -182,6 +182,8 @@ class ModelCatalog:
                 data = json.loads(resp.read().decode("utf-8"))
                 for m in data.get("data", []):
                     if isinstance(m, dict) and m.get("id"):
+                        if m.get("installed") is False:
+                            continue
                         models_map[str(m["id"])] = m
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, OSError) as e:
             logger.debug(f"[Discovery] Could not fetch models from {models_url}: {e}")
