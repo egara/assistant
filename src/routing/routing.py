@@ -43,14 +43,14 @@ TIME_KEYWORDS = [
 
 DEFAULT_CRITERIA: Dict[str, str] = {
     "conversational": "Conversación informal, charla, respuestas teóricas, saludos o explicaciones.",
-    "datetime": "Preguntas exclusivas sobre qué hora es, qué día es hoy, la fecha actual o zona horaria.",
-    "desktop_and_apps": "Escritorio Hyprland y aplicaciones: abrir o lanzar aplicaciones o archivos (e.g. abrir cartera.ods con libreoffice, abre chrome, lanza kitty, confirmación afirmativa del usuario como 'si' para abrir o ver un archivo), cerrar ventanas o aplicaciones (e.g. cierra yazi, cierra chrome), reproducir música o canciones (reproduce pura dinamita), alternar ventanas flotantes (flota chrome) o cambiar de workspace.",
+    "datetime": "Preguntas sobre qué hora es, qué día es hoy, la fecha actual o zona horaria.",
+    "desktop_and_apps": "Escritorio Hyprland y aplicaciones: interactuar con Hyprland, abrir o lanzar aplicaciones o archivos (e.g. abrir cartera.ods con libreoffice, abre chrome, lanza kitty, confirmación afirmativa del usuario como 'si' para abrir o ver un archivo), cerrar ventanas o aplicaciones (e.g. cierra yazi, cierra chrome), reproducir música o canciones (reproduce pura dinamita), alternar ventanas flotantes (flota chrome) o cambiar de workspace.",
     "vision": "Visión artificial, cámara web, vigilancia y pantalla: activar o detener modo vigilancia por cámara web para detectar personas o eventos (e.g. ponte en modo vigilancia, avísame si ves una persona, vigila la cámara, para el modo vigilancia, para la vigilancia, detén la vigilancia, cancela la vigilancia, desactiva vigilancia, deja de vigilar, cómo va la vigilancia), órdenes de avisar o vigilar si ves algo (e.g. avísame si ves una persona, avisa cuando me quite las gafas), hacer capturas de pantalla o inspeccionar visualmente lo que se ve en pantalla o ventanas (e.g. captura la pantalla, echa un vistazo a la pantalla, mira este error que sale en pantalla).",
     "filesystem": "Operaciones con archivos y documentos en el disco: buscar archivos, leer o editar ficheros, inspeccionar PDFs o Markdown, listar carpetas o abrir archivos encontrados.",
     "terminal": "Ejecutar comandos bash en la terminal o consultar estado del sistema operativo (uso de RAM, espacio en disco, procesos, red, comandos nixos).",
     "weather": "Previsión del tiempo, lluvia, viento, nieve, temperatura o clima meteorológico en ciudades o regiones (e.g. qué tiempo hará en León, lloverá mañana, si puedo ir en bici, moto o pasear según el clima, qué ropa ponerme). No elegir para eventos, cine, compras o lugares de ocio.",
     "cinema": "Cartelera de cine, películas en emisión, horarios de sesiones de cine o cines (e.g. qué echan en el cine hoy, horarios de Odeon León, cartelera Van Gogh, a qué hora es la película).",
-    "web_search": "Buscar información actualizada en internet: reportes, noticias del día de hoy, sucesos recientes, última hora, tiendas, restaurantes o páginas web.",
+    "web_search": "Buscar información actualizada en Internet.",
 }
 
 
