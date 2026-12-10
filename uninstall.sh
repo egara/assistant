@@ -186,9 +186,13 @@ if [ "$HAS_PROCESS" = true ]; then
   sleep 0.5
 fi
 
-# 2. Remove executable wrappers
+# 2. Remove executable wrappers and desktop integration
 echo -e "  -> Removing executable wrappers from ~/.local/bin..."
 rm -f "$LOCAL_BIN/assistant" "$LOCAL_BIN/assistant-gui"
+rm -f "$HOME/.local/share/applications/assistant.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/assistant.svg"
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+fi
 
 # 3. Remove application data and libraries
 echo -e "  -> Removing data directory: ~/.local/share/assistant..."

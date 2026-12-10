@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Assistant AI
+GenericName=AI Desktop Assistant
+Comment=Lightweight, agentic AI Desktop Assistant
+Exec=@exec@
+Icon=assistant
+Terminal=false
+Categories=Utility;ArtificialIntelligence;
+Keywords=AI;Assistant;Voice;Chat;LLM;
+StartupNotify=true

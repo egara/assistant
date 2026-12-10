@@ -210,7 +210,7 @@ The installer performs the following operations automatically:
 3. **Audio Binaries**: Compiles `whisper-cli` from source and downloads the pre-built `piper` TTS binary into `~/.local/share/assistant/bin`.
 4. **Local Models**: Downloads the quantized Whisper speech recognition model (`ggml-small.bin`) and your chosen offline Piper TTS voice models.
 5. **Knowledge & Roles**: Deploys system knowledge, user roles, and default `config.json` into `~/.config/assistant/` and `~/.local/share/assistant/`.
-6. **Executable Wrappers**: Generates executable wrappers (`assistant` and `assistant-gui`) inside `~/.local/bin`.
+6. **Executable Wrappers & Desktop Entry**: Generates executable wrappers (`assistant` and `assistant-gui`) inside `~/.local/bin` and installs the `assistant.desktop` launcher entry and SVG icon into `~/.local/share/applications` and `~/.local/share/icons/hicolor/scalable/apps`.
 
 #### Updating to the Latest Version
 

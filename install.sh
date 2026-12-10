@@ -312,6 +312,25 @@ chmod +x "$LOCAL_BIN/assistant" "$LOCAL_BIN/assistant-gui"
 ln -sf "$LOCAL_BIN/assistant-gui" "$BIN_DIR/assistant-gui"
 ln -sf "$LOCAL_BIN/assistant" "$BIN_DIR/assistant"
 
+# Install desktop entry and icon for application launchers
+APPLICATIONS_DIR="$HOME/.local/share/applications"
+ICONS_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+mkdir -p "$APPLICATIONS_DIR" "$ICONS_DIR"
+
+if [ -f "$REPO_DIR/assets/assistant.svg" ]; then
+    cp "$REPO_DIR/assets/assistant.svg" "$ICONS_DIR/assistant.svg"
+fi
+if [ -f "$REPO_DIR/assets/assistant.desktop" ]; then
+    sed "s|@exec@|$LOCAL_BIN/assistant|g" "$REPO_DIR/assets/assistant.desktop" > "$APPLICATIONS_DIR/assistant.desktop"
+    chmod 644 "$APPLICATIONS_DIR/assistant.desktop"
+fi
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APPLICATIONS_DIR" 2>/dev/null || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+fi
+
 echo -e "\n${GREEN}        🎉 INSTALLATION COMPLETE 🎉       ${NC}"
 echo -e "${BLUE}You can now run '${GREEN}assistant${BLUE}' or '${GREEN}assistant --voice${BLUE}' from anywhere!${NC}"
 echo -e "${YELLOW}Ensure ~/.local/bin is in your PATH (e.g. in ~/.bashrc or ~/.zshrc):${NC}"

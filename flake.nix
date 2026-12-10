@@ -82,7 +82,7 @@
               ) voices;
 
               installPhase = ''
-                mkdir -p $out/bin $out/libexec $out/lib/assistant $out/share/assistant/sounds $out/share/assistant/models
+                mkdir -p $out/bin $out/libexec $out/lib/assistant $out/share/assistant/sounds $out/share/assistant/models $out/share/applications $out/share/icons/hicolor/scalable/apps
 
                 if [ -d "sounds" ] && [ "$(ls -A sounds 2>/dev/null)" ]; then
                   cp sounds/* $out/share/assistant/sounds/
@@ -182,6 +182,15 @@
                   }:$out/bin"
                   
                 chmod +x $out/bin/assistant
+
+                if [ -f "assets/assistant.svg" ]; then
+                  cp assets/assistant.svg $out/share/icons/hicolor/scalable/apps/assistant.svg
+                fi
+                if [ -f "assets/assistant.desktop" ]; then
+                  cp assets/assistant.desktop $out/share/applications/assistant.desktop
+                  substituteInPlace $out/share/applications/assistant.desktop \
+                    --replace "@exec@" "$out/bin/assistant"
+                fi
                   
                 wrapProgram $out/bin/assistant-gui \
                   --set-default QT_QUICK_BACKEND software \

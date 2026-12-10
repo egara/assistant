@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#161e2e"/>
+      <stop offset="100%" stop-color="#0b0f17"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded square background -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="#25324a" stroke-width="8"/>
+
+  <!-- Subtle inner aura -->
+  <circle cx="256" cy="256" r="144" fill="url(#glowGrad)"/>
+
+  <!-- Outer orbital ring -->
+  <circle cx="256" cy="256" r="136" fill="none" stroke="url(#accentGrad)" stroke-width="10" stroke-opacity="0.35" stroke-dasharray="18 14"/>
+
+  <!-- Main AI four-point sparkle -->
+  <path d="M256 116
+           C264 196, 316 248, 396 256
+           C316 264, 264 316, 256 396
+           C248 316, 196 264, 116 256
+           C196 248, 248 196, 256 116 Z"
+        fill="url(#accentGrad)"/>
+
+  <!-- Inner core highlight -->
+  <circle cx="256" cy="256" r="24" fill="#0f141c"/>
+  <circle cx="256" cy="256" r="12" fill="#e0f2fe"/>
+
+  <!-- Small secondary sparkle -->
+  <path d="M366 132
+           C369 150, 380 161, 398 164
+           C380 167, 369 178, 366 196
+           C363 178, 352 167, 334 164
+           C352 161, 363 150, 366 132 Z"
+        fill="#38bdf8" fill-opacity="0.9"/>
+</svg>
