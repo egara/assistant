@@ -9,38 +9,61 @@
       <stop offset="50%" stop-color="#60a5fa"/>
       <stop offset="100%" stop-color="#818cf8"/>
     </linearGradient>
-    <linearGradient id="glowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25"/>
-      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.05"/>
-    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+    </radialGradient>
   </defs>
 
   <!-- Rounded square background -->
   <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#bgGrad)" stroke="#25324a" stroke-width="8"/>
 
   <!-- Subtle inner aura -->
-  <circle cx="256" cy="256" r="144" fill="url(#glowGrad)"/>
+  <circle cx="256" cy="256" r="168" fill="url(#glowGrad)"/>
 
-  <!-- Outer orbital ring -->
-  <circle cx="256" cy="256" r="136" fill="none" stroke="url(#accentGrad)" stroke-width="10" stroke-opacity="0.35" stroke-dasharray="18 14"/>
+  <!-- Left hemisphere -->
+  <path d="M 246 148
+           C 234 122, 184 124, 166 154
+           C 134 162, 120 198, 134 228
+           C 112 252, 118 298, 148 314
+           C 150 352, 186 380, 224 372
+           C 236 378, 246 368, 246 352
+           Z"
+        fill="url(#accentGrad)" fill-opacity="0.12"
+        stroke="url(#accentGrad)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- Main AI four-point sparkle -->
-  <path d="M256 116
-           C264 196, 316 248, 396 256
-           C316 264, 264 316, 256 396
-           C248 316, 196 264, 116 256
-           C196 248, 248 196, 256 116 Z"
-        fill="url(#accentGrad)"/>
+  <!-- Right hemisphere -->
+  <path d="M 266 148
+           C 278 122, 328 124, 346 154
+           C 378 162, 392 198, 378 228
+           C 400 252, 394 298, 364 314
+           C 362 352, 326 380, 288 372
+           C 276 378, 266 368, 266 352
+           Z"
+        fill="url(#accentGrad)" fill-opacity="0.12"
+        stroke="url(#accentGrad)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- Inner core highlight -->
-  <circle cx="256" cy="256" r="24" fill="#0f141c"/>
-  <circle cx="256" cy="256" r="12" fill="#e0f2fe"/>
+  <!-- Minimalist interior folds (left) -->
+  <g fill="none" stroke="url(#accentGrad)" stroke-width="12" stroke-linecap="round">
+    <path d="M 168 192 C 188 186, 206 198, 212 216"/>
+    <path d="M 148 258 C 174 254, 198 262, 214 250"/>
+    <path d="M 178 316 C 194 320, 212 310, 220 294"/>
+  </g>
 
-  <!-- Small secondary sparkle -->
-  <path d="M366 132
-           C369 150, 380 161, 398 164
-           C380 167, 369 178, 366 196
-           C363 178, 352 167, 334 164
-           C352 161, 363 150, 366 132 Z"
-        fill="#38bdf8" fill-opacity="0.9"/>
+  <!-- Minimalist interior folds (right) -->
+  <g fill="none" stroke="url(#accentGrad)" stroke-width="12" stroke-linecap="round">
+    <path d="M 344 192 C 324 186, 306 198, 300 216"/>
+    <path d="M 364 258 C 338 254, 314 262, 298 250"/>
+    <path d="M 334 316 C 318 320, 300 310, 292 294"/>
+  </g>
+
+  <!-- Subtle neural node highlights -->
+  <g fill="#e0f2fe">
+    <circle cx="212" cy="216" r="6"/>
+    <circle cx="214" cy="250" r="6"/>
+    <circle cx="220" cy="294" r="6"/>
+    <circle cx="300" cy="216" r="6"/>
+    <circle cx="298" cy="250" r="6"/>
+    <circle cx="292" cy="294" r="6"/>
+  </g>
 </svg>
