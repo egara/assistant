@@ -4,6 +4,7 @@ import getpass
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import unicodedata
@@ -368,9 +369,27 @@ def open_application(app, target=""):
         # Resolve target argument (cleaning tildes, markdown ellipses, or truncated paths)
         target_arg = ""
         resolved_target = ""
+        is_url = False
         if target_str:
-            resolved_target = resolve_fuzzy_target_path(target_str)
-            target_arg = f"'{resolved_target}'"
+            if target_str.startswith(("http://", "https://", "mailto:", "file://")):
+                is_url = True
+                resolved_target = target_str
+            else:
+                resolved_target = resolve_fuzzy_target_path(target_str)
+                # If opening a file/directory (not a URL), verify it exists on disk
+                browser_apps = {"firefox", "google-chrome", "google-chrome-stable", "chromium", "browser"}
+                looks_like_domain = (
+                    app_clean in browser_apps
+                    and " " not in target_str
+                    and "." in target_str
+                    and not target_str.startswith(("~", "/", "."))
+                )
+                if looks_like_domain:
+                    is_url = True
+                    resolved_target = f"https://{target_str}"
+                elif not os.path.exists(resolved_target):
+                    return f"Error: Target path '{resolved_target}' does not exist."
+            target_arg = shlex.quote(resolved_target)
 
         # Map common aliases to real binary names
         aliases = {
@@ -622,9 +641,15 @@ def search_files(query: str = "", path: str = "~", extension: str = "", max_resu
         return f"Error: Directory not found: {root_path}"
 
     ext = (extension or "").strip().lstrip(".").lower()
-    tokens = [t for t in re.split(r"[\s/\\]+", _normalize_text(query or "")) if t]
+    raw_query = (query or "").strip()
+    is_wildcard = raw_query in ("", "*", ".")
+    tokens = [] if is_wildcard else [t for t in re.split(r"[\s/\\]+", _normalize_text(raw_query)) if t]
     if not tokens and not ext:
-        return "Error: Please provide a search query or file extension."
+        # Allow wildcard listing when scoped to a specific subfolder (e.g. ~/Downloads)
+        if is_wildcard and root_path != os.path.abspath(os.path.expanduser("~")):
+            pass
+        else:
+            return "Error: Please provide a search query or file extension."
 
     try:
         limit = max(1, min(int(max_results or 25), 100))
@@ -649,9 +674,11 @@ def search_files(query: str = "", path: str = "~", extension: str = "", max_resu
         desc = f"'{query}'" if query else f"*.{ext}"
         return f"No files found matching {desc} in {raw_path}."
 
-    # Rank preliminary top slice, then stat only those few to tie-break by mtime
+    # Rank preliminary top slice, then stat only those few to tie-break by mtime.
+    # For wildcard listings (no tokens), stat a wider window so recent files aren't missed.
     scored.sort(reverse=True)
-    top_slice = scored[: max(limit * 3, 60)]
+    slice_cap = 500 if not tokens else max(limit * 3, 60)
+    top_slice = scored[:slice_cap]
 
     def _mtime(p: str) -> float:
         try:

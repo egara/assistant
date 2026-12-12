@@ -52,7 +52,7 @@ def dispatch_tool(
         return get_current_time(args.get("timezone", "")), False
     if tool_name == "open_application":
         results = open_application(args.get("app", ""), args.get("target", ""))
-        return results, results.startswith("Application launched in background:")
+        return results, results.startswith("Application launched in background")
     if tool_name == "get_weather":
         return get_weather(args.get("location", "")), False
     if tool_name == "get_cinema_showtimes":
