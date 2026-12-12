@@ -577,7 +577,7 @@ When running FastFlowLM with decision models (`flm serve ... --decision d3:edge`
 
 Tool categories routed by the decision engine:
 * `conversational`: Pure chit-chat, explanations, or code guidance. No tools injected (saves context and avoids hallucinations).
-* `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `get_system_knowledge`).
+* `desktop_and_apps`: Hyprland window/workspace management, launching desktop apps, finding files to open, and system shortcuts/keybindings (`open_application`, `manage_desktop`, `search_files`, `get_system_knowledge`).
 * `vision`: Screen visual inspection, screenshot capture, and webcam surveillance mode (`take_screenshot`, `start_surveillance`, `stop_surveillance`, `get_surveillance_status`).
 * `filesystem`: File manipulation, fast search, document inspection, opening files, shell command execution, and OS status queries (`read_file`, `write_file`, `replace_in_file`, `search_files`, `inspect_document`, `open_application`, `execute_command`).
 * `weather`: Open-Meteo weather lookups (`get_weather`).
@@ -741,7 +741,7 @@ The codebase follows a modular design separating configuration and properties, e
    * **Versioned Knowledge Base**: Dynamically detects the installed Hyprland version and chooses the exact dispatcher syntax (e.g., Lua dispatchers for v0.57+).
    * **KB-Driven Tool Schema**: The `manage_desktop` action enum and descriptions are generated from `hyprland_knowledge.json`, so new or user-learned actions become available to the model without code changes. `_command_intents` in the same file classifies shell commands as state-changing (silent) vs read-only (agentic loop continues).
    * **User Mutable Knowledge Layer**: Learns and saves unknown dispatchers to `~/.local/share/assistant/hyprland_knowledge.json`.
-   * **Window Targeting**: Targets and focuses specific windows for operations such as `focus_window`, `close`, `float`, and `fullscreen`.
+   * **Window Targeting**: Targets and focuses specific windows (via `hyprctl -j clients` class, title, keyword, or address matching) for operations such as `list_windows`, `focus_window`, `close_window`, `toggle_floating`, and `toggle_fullscreen`, returning the open window list instead of falling back to the active window if no match is found.
    * **Silent Feedback**: Fast window/workspace movements execute silently without interrupting the voice flow.
 4. `read_file(path)`: Directly reads the contents of any file on the local filesystem.
 5. `write_file(path, content)`: Creates or updates local files with specified content and creates directories if necessary.
