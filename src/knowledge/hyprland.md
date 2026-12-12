@@ -5,6 +5,7 @@ SicOS uses Hyprland with Lua configuration (`hyprland.lua`).
 ## 1. Window & Workspace Management Tool
 Always use `manage_desktop(action, target, window_address)` instead of running raw bash commands whenever possible.
 The complete action list and descriptions are provided in the `manage_desktop` tool schema itself — trust that schema as the source of truth. Key actions:
+- **`list_windows`**: List all currently open windows with their class, title, workspace, and address. Use this when unsure which window is open or what its class/title is.
 - **`focus_window`**: Focus a specific window by class/title (e.g. `window_address='firefox'`). Use this when the user asks to focus/switch to an app window, NOT `focus_workspace`.
 - **`focus_workspace`**: Switch to a workspace (e.g. `target='1'`, `target='2'`).
 - **`move_to_workspace`**: Move the active window (or window named in `window_address`) to a workspace.

@@ -1,6 +1,10 @@
 {
   "_description": "Hyprland dispatch recipes indexed by major.minor version and action. Window-targeting recipes search by class, title, or address and focus the target before applying the action.",
   "0.57": {
+    "list_windows": {
+      "type": "builtin_list_windows",
+      "description": "List all currently open windows with their class, title, workspace, and address"
+    },
     "focus_workspace": {
       "type": "lua_eval",
       "command": "return hl.dispatch(hl.dsp.focus({ workspace = {target} })).ok",
@@ -8,32 +12,32 @@
     },
     "move_to_workspace": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.move({ workspace = {target} }))\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.move({ workspace = {target} }))\nreturn res and res.ok or false",
       "description": "Move window (by class/title/address) or active window to target workspace"
     },
     "close_window": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\n  local res = hl.dispatch(hl.dsp.window.close({ window = target_win }))\n  return res and res.ok or false\nelse\n  local res = hl.dispatch(hl.dsp.window.close())\n  return res and res.ok or false\nend",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\n  local res = hl.dispatch(hl.dsp.window.close({ window = target_win }))\n  return res and res.ok or false\nelse\n  local res = hl.dispatch(hl.dsp.window.close())\n  return res and res.ok or false\nend",
       "description": "Close specified window (by class/title/address) or currently active window"
     },
     "toggle_fullscreen": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.fullscreen())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.fullscreen())\nreturn res and res.ok or false",
       "description": "Toggle fullscreen on specified window or active window"
     },
     "toggle_floating": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.float())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.float())\nreturn res and res.ok or false",
       "description": "Toggle floating / tiling mode on specified window or active window"
     },
     "pin_window": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.pin())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.pin())\nreturn res and res.ok or false",
       "description": "Pin window across all workspaces"
     },
     "center_window": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.center())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.center())\nreturn res and res.ok or false",
       "description": "Center window on screen"
     },
     "focus_window": {
@@ -43,6 +47,10 @@
     }
   },
   "default": {
+    "list_windows": {
+      "type": "builtin_list_windows",
+      "description": "List all currently open windows with their class, title, workspace, and address"
+    },
     "focus_workspace": {
       "type": "lua_eval",
       "command": "return hl.dispatch(hl.dsp.focus({ workspace = {target} })).ok",
@@ -50,22 +58,22 @@
     },
     "move_to_workspace": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.move({ workspace = {target} }))\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.move({ workspace = {target} }))\nreturn res and res.ok or false",
       "description": "Move window or active window to target workspace"
     },
     "close_window": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\n  local res = hl.dispatch(hl.dsp.window.close({ window = target_win }))\n  return res and res.ok or false\nelse\n  local res = hl.dispatch(hl.dsp.window.close())\n  return res and res.ok or false\nend",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\n  local res = hl.dispatch(hl.dsp.window.close({ window = target_win }))\n  return res and res.ok or false\nelse\n  local res = hl.dispatch(hl.dsp.window.close())\n  return res and res.ok or false\nend",
       "description": "Close specified window or currently active window"
     },
     "toggle_fullscreen": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.fullscreen())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.fullscreen())\nreturn res and res.ok or false",
       "description": "Toggle fullscreen on specified window or active window"
     },
     "toggle_floating": {
       "type": "lua_repl",
-      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\nend\nif target_win then\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.float())\nreturn res and res.ok or false",
+      "script": "local target_win = nil\nlocal id = [[{window}]]\nif id ~= '' then\n  for _, w in ipairs(hl.get_windows()) do\n    if w.address == id or w.class:lower():find(id:lower(), 1, true) or w.title:lower():find(id:lower(), 1, true) then\n      target_win = w\n      break\n    end\n  end\n  if not target_win then return false end\n  hl.dispatch(hl.dsp.focus({ window = target_win }))\nend\nlocal res = hl.dispatch(hl.dsp.window.float())\nreturn res and res.ok or false",
       "description": "Toggle floating mode on specified window or active window"
     },
     "focus_window": {

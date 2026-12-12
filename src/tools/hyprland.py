@@ -168,6 +168,72 @@ def discover_and_learn_action(action, version):
     return None
 
 
+def _get_open_windows():
+    """Query currently open Hyprland windows via `hyprctl -j clients`."""
+    try:
+        res = subprocess.run(["hyprctl", "-j", "clients"], capture_output=True, text=True, timeout=2)
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout)
+            if isinstance(data, list):
+                # Filter to mapped windows and sort by focusHistoryID (0 = most recent)
+                mapped = [w for w in data if w.get("mapped", True)]
+                mapped.sort(key=lambda w: w.get("focusHistoryID", 9999))
+                return mapped
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        pass
+    return None
+
+
+def _format_windows(windows):
+    """Format open Hyprland windows into a concise, LLM-readable list."""
+    if not windows:
+        return "No open windows found."
+    lines = []
+    for w in windows:
+        ws_obj = w.get("workspace") or {}
+        ws = ws_obj.get("name") or ws_obj.get("id", "?")
+        cls = w.get("class") or "unknown"
+        title = w.get("title") or ""
+        addr = w.get("address") or ""
+        lines.append(f"- class='{cls}' | title='{title}' | workspace={ws} | address={addr}")
+    return "\n".join(lines)
+
+
+def _resolve_target_window(query, windows):
+    """Resolve a user-supplied window identifier (address, class, title, or keywords) to a window dict."""
+    q = (query or "").strip()
+    if not q or not windows:
+        return None
+    q_lower = q.lower()
+
+    # 1. Exact address match
+    for w in windows:
+        if (w.get("address") or "").lower() == q_lower:
+            return w
+
+    # 2. Exact class match
+    for w in windows:
+        if (w.get("class") or "").lower() == q_lower:
+            return w
+
+    # 3. Substring match in class or title
+    for w in windows:
+        cls_l = (w.get("class") or "").lower()
+        title_l = (w.get("title") or "").lower()
+        if q_lower in cls_l or q_lower in title_l:
+            return w
+
+    # 4. Tokenized match (e.g. 'dni olivia' matches 'olivia_dni_anverso.jpg')
+    tokens = [t for t in re.split(r"[\s/_.-]+", q_lower) if len(t) >= 2]
+    if tokens:
+        for w in windows:
+            haystack = f"{w.get('class', '')} {w.get('title', '')}".lower()
+            if all(tok in haystack for tok in tokens):
+                return w
+
+    return None
+
+
 def build_manage_desktop_tool(recipes):
     """Build the manage_desktop tool schema from the Hyprland knowledge base.
 
@@ -195,10 +261,16 @@ def build_manage_desktop_tool(recipes):
             "description": (
                 "Manage workspaces and windows on Hyprland using version-aware recipes. "
                 f"Available actions: {action_docs}. "
-                "IMPORTANT: If the user mentions a specific application or window (e.g. 'cierra chrome', "
-                "'minimiza firefox', 'foco en firefox'), you MUST provide 'window_address' with the "
-                "application name/class (e.g. 'chrome', 'firefox') so the action is applied to that "
-                "specific window instead of the currently active/focused window."
+                "IMPORTANT: Use 'move_to_workspace' (NOT 'focus_workspace') when moving a window or app to a workspace "
+                "(e.g. 'mueve chrome al escritorio 5' -> action='move_to_workspace', target='5', window_address='chrome'). "
+                "Use 'focus_workspace' ONLY to switch the active workspace without moving any window (never pass window_address with 'focus_workspace'). "
+                "Use 'focus_window' (NOT 'focus_workspace') to focus a specific window. "
+                "If the user mentions a specific application, window, or opened file "
+                "(e.g. 'cierra chrome', 'cierra feh', 'cierra el dni de olivia', 'minimiza firefox', "
+                "'foco en firefox', 'mueve chrome al 5'), you MUST provide 'window_address' with the application name, "
+                "class, or title keywords (e.g. 'chrome', 'feh', 'dni olivia') so the action is "
+                "applied to that specific window instead of the currently active window. "
+                "If unsure which window is open or what its class/title is, call `list_windows` first."
             ),
             "parameters": {
                 "type": "object",
@@ -250,7 +322,30 @@ def manage_desktop(action, target="", window_address=""):
         ws_param = target_str if target_str.isdigit() else f"[[{target_str}]]"
         win_param = str(window_address or "").strip()
 
+        if action == "focus_workspace" and win_param:
+            return (
+                "Error: 'focus_workspace' only switches to a workspace and cannot target or move a window. "
+                "Use action='move_to_workspace' to move a window to a workspace, or action='focus_window' to focus a window."
+            )
+
         recipe_type = recipe.get("type")
+        if action == "list_windows" or recipe_type == "builtin_list_windows":
+            windows = _get_open_windows()
+            if windows is None:
+                return "Failed: Could not query open windows from Hyprland."
+            return f"Open windows ({len(windows)}):\n{_format_windows(windows)}"
+
+        if win_param:
+            windows = _get_open_windows()
+            if windows is not None:
+                matched = _resolve_target_window(win_param, windows)
+                if matched:
+                    win_param = matched.get("address") or win_param
+                else:
+                    return (
+                        f"Error: No open window found matching '{win_param}'. "
+                        f"Currently open windows:\n{_format_windows(windows)}"
+                    )
         if recipe_type == "lua_eval":
             code = recipe.get("command", "").replace("{target}", ws_param).replace("{window}", win_param)
             res = subprocess.run(["hyprctl", "eval", code], capture_output=True, text=True, timeout=3)
