@@ -19,6 +19,7 @@ DEFAULT_CATEGORIES: Dict[str, List[str]] = {
     "desktop_and_apps": [
         "open_application",
         "manage_desktop",
+        "search_files",
         "get_system_knowledge",
     ],
     "vision": [
@@ -51,7 +52,7 @@ TIME_KEYWORDS = [
 DEFAULT_CRITERIA: Dict[str, str] = {
     "conversational": "Conversación informal, charla, respuestas teóricas, saludos o explicaciones.",
     "datetime": "Preguntas sobre qué hora es, qué día es hoy, la fecha actual o zona horaria.",
-    "desktop_and_apps": "Escritorio Hyprland y aplicaciones: interactuar con Hyprland, abrir o lanzar aplicaciones o archivos (e.g. abrir cartera.ods con libreoffice, abre chrome, lanza kitty, confirmación afirmativa del usuario como 'si' para abrir o ver un archivo), cerrar ventanas o aplicaciones (e.g. cierra yazi, cierra chrome), reproducir música o canciones (reproduce pura dinamita), alternar ventanas flotantes (flota chrome) o cambiar de workspace.",
+    "desktop_and_apps": "Escritorio Hyprland y aplicaciones: interactuar con Hyprland, abrir o lanzar aplicaciones o archivos (e.g. abrir cartera.ods con libreoffice, abre chrome, lanza kitty, abre el dni de olivia, confirmación afirmativa del usuario como 'si' para abrir o ver un archivo), cerrar ventanas, aplicaciones o documentos abiertos (e.g. cierra yazi, cierra chrome, cierra feh, cierra el dni de olivia, cierra la ventana), listar o enfocar ventanas abiertas (qué ventanas hay abiertas, enfoca firefox), reproducir música o canciones (reproduce pura dinamita), alternar ventanas flotantes (flota chrome) o cambiar de workspace.",
     "vision": "Visión artificial, cámara web, vigilancia y pantalla: activar o detener modo vigilancia por cámara web para detectar personas o eventos (e.g. ponte en modo vigilancia, avísame si ves una persona, vigila la cámara, para el modo vigilancia, para la vigilancia, detén la vigilancia, cancela la vigilancia, desactiva vigilancia, deja de vigilar, cómo va la vigilancia), órdenes de avisar o vigilar si ves algo (e.g. avísame si ves una persona, avisa cuando me quite las gafas), hacer capturas de pantalla o inspeccionar visualmente lo que se ve en pantalla o ventanas (e.g. captura la pantalla, echa un vistazo a la pantalla, mira este error que sale en pantalla).",
     "filesystem": "Operaciones con archivos, documentos y terminal en el sistema: buscar, leer, editar, borrar, mover o renombrar ficheros, inspeccionar PDFs o Markdown, listar carpetas, abrir archivos encontrados, ejecutar comandos bash o consultar el estado del sistema operativo (uso de RAM, espacio en disco, procesos, red, comandos nixos).",
     "weather": "Previsión del tiempo, lluvia, viento, nieve, temperatura o clima meteorológico en ciudades o regiones (e.g. qué tiempo hará en León, lloverá mañana, si puedo ir en bici, moto o pasear según el clima, qué ropa ponerme). No elegir para eventos, cine, compras o lugares de ocio.",
