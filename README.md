@@ -460,14 +460,14 @@ Controls the speech-to-text (STT) and text-to-speech (TTS) pipelines.
 }
 ```
 
-* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via one or more OpenAI-compatible transcription endpoints (such as FastFlowLM running `--asr whisper-v3:turbo` or streaming `--asr r2t2:1.7b`). Supports either a single profile object or a dictionary/list of named profiles with `priority` (similar to `mcp_servers`):
+* **`asr`** *(Object, Optional)*: Configures hardware-accelerated Automatic Speech Recognition (ASR) via one or more OpenAI-compatible transcription endpoints (such as FastFlowLM running `-a whisper-v3:turbo`, `-a r2t2:1.7b`, or `-a cohere-transcribe2:nano`). Supports either a single profile object or a dictionary/list of named profiles with `priority` (similar to `mcp_servers`):
     * **Multi-Profile Auto-Discovery**: When multiple ASR profiles are defined, Assistant probes `/v1/models` on each reachable provider and automatically selects the highest-priority profile (lowest `priority` number, defaults to `100`) whose `model` is currently loaded, cascading on failure.
     * **`enabled`** *(Boolean)*: Enables the ASR profile (defaults to `true`).
     * **`priority`** *(Integer, Optional)*: Selection priority when multiple profiles are configured (lower number = higher priority, defaults to `100`).
     * **`endpoint`** *(String)*: OpenAI-compatible audio transcriptions endpoint (e.g. `http://127.0.0.1:52625/v1/audio/transcriptions`).
-    * **`model`** *(String)*: Model identifier passed to the endpoint (e.g. `"whisper"` or `"r2t2:1.7b"`, defaults to `"whisper"`).
-    * **`language`** *(String, Optional)*: ISO language code or language name hint (e.g. `"es"` or `"en"`). Strongly recommended for short voice clips with R2T2.
-    * **`stream`** *(Boolean, Optional)*: Enables Server-Sent Events (`transcript.text.delta`) streaming in the GUI for streaming ASR models such as R2T2 (defaults to `false`).
+    * **`model`** *(String)*: Model identifier passed to the endpoint (e.g. `"whisper"`, `"r2t2:1.7b"`, or `"cohere-transcribe2:nano"`, defaults to `"whisper"`).
+    * **`language`** *(String, Optional)*: ISO 639-1 language code or language name hint (e.g. `"es"` or `"en"`). Strongly recommended for short voice clips with R2T2. For `cohere-transcribe2:nano`, supports 14 languages (`ar`, `de`, `el`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `vi`, `zh`); leave empty/omitted for automatic detection.
+    * **`stream`** *(Boolean, Optional)*: Enables Server-Sent Events (`transcript.text.delta`) streaming in the GUI for streaming ASR models such as R2T2 or Cohere Transcribe 2 (defaults to `false`).
     * **`chunk_size_ms`** *(Integer, Optional)*: Audio chunk size in milliseconds (`80`–`2000`, e.g. `320` or `480` for interactive low-latency R2T2).
     * **`unfixed_token_num`** *(Integer, Optional)*: Number of trailing tokens held back before emitting to prevent text rewrites in R2T2 (defaults to `1` on the server).
     * **`prompt`** *(String, Optional)*: Context / hot-words hint (proper nouns, acronyms, technical terms) to improve recognition accuracy.

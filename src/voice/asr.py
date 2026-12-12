@@ -137,9 +137,7 @@ def _model_matches_available(target_model: str, available_ids: List[str]) -> boo
         mid_lower = mid.lower()
         if mid_lower == target_lower:
             return True
-        if target_lower == "whisper" and mid_lower.startswith("whisper"):
-            return True
-        if target_lower == "r2t2" and mid_lower.startswith("r2t2"):
+        if ":" not in target_lower and mid_lower.startswith((f"{target_lower}:", f"{target_lower}-")):
             return True
     return False
 
